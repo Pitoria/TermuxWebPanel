@@ -1,0 +1,17 @@
+{
+  "name": "Termux Hub",
+  "short_name": "Termux Hub",
+  "description": "Panel de control centralizado para tus servidores Termux",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#06b6d4",
+  "icons": [
+    {
+      "src": "icon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -10,9 +10,13 @@ Ideal para montar granjas de servidores, orquestar bots, administrar servidores 
 - **Multiplataforma:** El agente funciona de forma nativa en Linux, Windows, macOS y entornos Android (Termux). Detecta el sistema operativo y adapta la terminal automáticamente (`cmd.exe`, `/bin/bash`, etc.).
 - **Consola Interactiva Remota (PTY):** Terminal 100% funcional desde el navegador.
 - **Botones Rápidos (Quick Actions):** Creá macros y botones personalizados (ej. Iniciar/Detener servidor, ejecutar scripts) inyectables directamente en la terminal con un clic.
-- **Explorador de Archivos:** Navegá, editá, subí y eliminá archivos de tus dispositivos cómodamente desde la web.
-- **Métricas en Tiempo Real:** Monitoreo en vivo del uso de CPU, Memoria RAM y almacenamiento de cada agente.
-- **Multiusuario y Permisos:** Sistema de roles (Admin/Viewer) para que puedas dar acceso restringido a tu equipo de trabajo sin comprometer el control total de los servidores.
+- **Explorador de Archivos:** Navegá, editá, subí y eliminá archivos de tus dispositivos cómodamente desde la web. Las subidas y descargas se hacen a través del propio agente (`file_op`), sin exponer endpoints HTTP extra.
+- **Métricas en Tiempo Real:** Monitoreo en vivo del uso de CPU, Memoria RAM, almacenamiento y **temperatura** de cada agente (con fallback de uptime y keepalive TCP para detectar cortes de red).
+- **Multiusuario y Permisos:** Sistema de roles (Admin/Viewer) y permisos granulares (incluido `control:console`) para que puedas dar acceso restringido a tu equipo de trabajo sin comprometer el control total de los servidores.
+- **API Keys con vencimiento:** Creá API Keys con nombre, duración opcional y permiso de consola. Se guardan hasheadas (SHA-256), se pueden ver/copiar desde un modal propio y revocar en cualquier momento.
+- **Servicios tmux / Red de juegos:** Vista dedicada para descubrir sesiones de `tmux` en cada agente y administrar servidores de juegos (Minecraft, etc.): iniciar, detener, reiniciar (con apagado limpio), enviar comandos a la consola y ver su salida en vivo.
+- **Seguridad reforzada:** Contraseñas con PBKDF2 (210.000 iteraciones) y comparación en tiempo constante, contraseña inicial de `admin` aleatoria, sesiones con vencimiento (12 h), límite de intentos de login por IP y tokens de agente ocultos en el listado (consultables solo por un admin).
+- **PWA instalable:** `manifest.json`, ícono (`icon.jpg`) y service worker (`sw.js` / `service-worker.js`), con limpieza automática de service workers y cachés viejos.
 - **Liviano y Eficiente:** El agente cliente está escrito en Python puro (sin dependencias pesadas extrañas).
 
 ---
@@ -35,11 +39,13 @@ npm install
 node server.js
 ```
 El panel estará disponible en `http://localhost:3000`. 
-**Credenciales por defecto:**
+**Primer inicio (usuario `admin`):**
 - Usuario: `admin`
-- Contraseña: `admin`
+- Contraseña: se genera aleatoriamente en el primer arranque y se guarda en `server/admin-initial-password.txt` (archivo local, ignorado por git).
 
 *(¡Recordá cambiar la contraseña apenas inicies sesión desde la pestaña de Configuración de Usuarios!)*
+
+En Termux también podés usar `restart-panel.sh` (en la raíz del proyecto) para reiniciar solo el panel dentro de la sesión `tmux` llamada `panel`, sin tocar los demás servicios.
 
 ### 2. El Agente (Tus equipos a controlar)
 En cada máquina (PC con Windows, servidor Linux, o celular Android) que quieras controlar, necesitás correr el agente. Solo requiere tener Python instalado.
@@ -57,12 +63,14 @@ python agent.py
 ```
 ¡Listo! Verás que el dispositivo aparece automáticamente en tu Panel Web, listo para ser orquestado.
 
+> En Termux, el agente también reporta la temperatura del dispositivo (vía `termux-battery-status` o `/sys/class/hwmon`) y sabe controlar sesiones de `tmux` (listar, capturar salida, enviar comandos, iniciar, detener, reiniciar y cerrar) para la vista de servicios.
+
 ---
 
 ## 🔒 Licencia y Seguridad
 Este proyecto se distribuye bajo la licencia **MIT**, por lo que es libre de uso comercial, personal y modificaciones (ver archivo `LICENSE`).
 
-**Aviso de Seguridad:** Nunca expongas directamente los puertos de la base de datos o de los agentes al público sin un Proxy Inverso (como Nginx o Cloudflare) y certificados SSL si planeás usarlo fuera de tu red local o VPN.
+**Aviso de Seguridad:** Nunca expongas directamente los puertos de la base de datos o de los agentes al público sin un Proxy Inverso (como Nginx o Cloudflare) y certificados SSL si planeás usarlo fuera de tu red local o VPN. Tampoco subas al repositorio `config.json`, `server/servers.json`, `server/users.json`, `server/game_servers.json` ni `server/admin-initial-password.txt`.
 
 ---
 

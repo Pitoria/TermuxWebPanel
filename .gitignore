@@ -1,0 +1,24 @@
+# Runtime / configuración local (no commitear)
+config.json
+*.env
+.env
+server/servers.json
+server/users.json
+server/game_servers.json
+server/admin-initial-password.txt
+**/admin-initial-password.txt
+
+# Logs y backups
+*.log
+*.bak*
+*.tmp
+
+# Dependencias / caches
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+
+# Sistema
+.DS_Store
+Thumbs.db

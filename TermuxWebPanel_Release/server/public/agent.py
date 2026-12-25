@@ -83,6 +83,16 @@ class TermuxAgent:
             try:
                 self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                
+                # Habilitar TCP Keepalive para detectar cortes de red de forma leve
+                self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                if hasattr(socket, 'TCP_KEEPIDLE'):
+                    self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 30)
+                if hasattr(socket, 'TCP_KEEPINTVL'):
+                    self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 10)
+                if hasattr(socket, 'TCP_KEEPCNT'):
+                    self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
+                
                 self.sock.connect((self.host, self.port))
                 
                 if self.handshake():
@@ -119,12 +129,16 @@ class TermuxAgent:
 
     # Protocol Helpers
     def send_packet(self, msg_type, payload):
+        if not self.sock:
+            return
         if isinstance(payload, str):
-            payload = payload.encode('utf-8')
+            payload = payload.encode('utf-8', errors='replace')
         header = struct.pack('>IB', len(payload), msg_type)
         self.sock.sendall(header + payload)
 
     def recv_exact(self, n):
+        if not self.sock:
+            return None
         data = b''
         while len(data) < n:
             packet = self.sock.recv(n - len(data))
@@ -265,6 +279,9 @@ class TermuxAgent:
                 path = msg.get('path')
                 req_id = msg.get('reqId')
                 self.handle_file_op(op, path, req_id, msg)
+
+            elif m_type == 'tmux_op':
+                threading.Thread(target=self.handle_tmux_op, args=(msg,), daemon=True).start()
                 
             elif m_type == 'start_upload_to_server':
                 path = msg.get('path')
@@ -481,9 +498,114 @@ class TermuxAgent:
 
         self.send_packet(1, json.dumps(response))
 
+    # ================= TMUX =================
+    def _tmux_env(self):
+        env = os.environ.copy()
+        prefix = '/data/data/com.termux/files/usr/bin'
+        if prefix not in env.get('PATH', ''):
+            env['PATH'] = prefix + ':' + env.get('PATH', '/usr/bin:/bin')
+        return env
+
+    def run_cmd(self, args, timeout=25):
+        res = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=self._tmux_env())
+        if res.returncode != 0:
+            raise Exception((res.stderr or res.stdout or 'error').strip())
+        return res.stdout
+
+    def tmux_sessions(self):
+        fmt = '\x1f'.join(['#{session_name}', '#{session_windows}', '#{session_attached}',
+                           '#{pane_current_command}', '#{pane_current_path}', '#{session_created}'])
+        try:
+            out = self.run_cmd(['tmux', 'list-panes', '-a', '-F', fmt])
+        except Exception:
+            return []
+        sessions = {}
+        for line in out.splitlines():
+            parts = line.split('\x1f')
+            if len(parts) < 6:
+                continue
+            name = parts[0]
+            if name not in sessions:
+                sessions[name] = {
+                    'name': name,
+                    'windows': int(parts[1] or 1),
+                    'attached': parts[2] == '1',
+                    'command': parts[3],
+                    'path': parts[4],
+                    'created': int(parts[5] or 0),
+                    'panes': 0,
+                }
+            sessions[name]['panes'] += 1
+        return sorted(sessions.values(), key=lambda s: s['name'])
+
+    def handle_tmux_op(self, msg):
+        req_id = msg.get('reqId')
+        action = (msg.get('action') or 'list').lower()
+        session = msg.get('session') or ''
+        home = os.path.expanduser('~')
+        resp = {'type': 'tmux_op_res', 'reqId': req_id, 'success': True, 'action': action}
+        try:
+            if action == 'list':
+                resp['sessions'] = self.tmux_sessions()
+            elif action == 'capture':
+                lines = int(msg.get('lines') or 200)
+                resp['console'] = self.run_cmd(['tmux', 'capture-pane', '-p', '-t', session,
+                                                '-S', str(-abs(lines))])
+            elif action == 'send':
+                self.run_cmd(['tmux', 'send-keys', '-t', session, msg.get('command') or '', 'ENTER'])
+            elif action == 'start':
+                self.run_cmd(['tmux', 'new-session', '-d', '-s', session,
+                              '-c', msg.get('directory') or home,
+                              msg.get('startCommand') or './start.sh'])
+            elif action == 'stop':
+                stop = msg.get('stopCommand') or ''
+                if stop:
+                    self.run_cmd(['tmux', 'send-keys', '-t', session, stop, 'ENTER'])
+                else:
+                    self.run_cmd(['tmux', 'kill-session', '-t', session])
+            elif action == 'restart':
+                stop = msg.get('stopCommand') or ''
+                if stop:
+                    # Apagado limpio: esperamos a que la sesion termine sola
+                    # (ej: Minecraft guardando el mundo) antes de forzar.
+                    try:
+                        self.run_cmd(['tmux', 'send-keys', '-t', session, stop, 'ENTER'])
+                    except Exception:
+                        pass
+                    gone = False
+                    for _ in range(60):
+                        time.sleep(2)
+                        try:
+                            self.run_cmd(['tmux', 'has-session', '-t', session])
+                        except Exception:
+                            gone = True
+                            break
+                    if not gone:
+                        try:
+                            self.run_cmd(['tmux', 'kill-session', '-t', session])
+                        except Exception:
+                            pass
+                else:
+                    try:
+                        self.run_cmd(['tmux', 'kill-session', '-t', session])
+                    except Exception:
+                        pass
+                time.sleep(1)
+                self.run_cmd(['tmux', 'new-session', '-d', '-s', session,
+                              '-c', msg.get('directory') or home,
+                              msg.get('startCommand') or './start.sh'])
+            elif action == 'kill':
+                self.run_cmd(['tmux', 'kill-session', '-t', session])
+            else:
+                raise Exception('accion no soportada: ' + action)
+        except Exception as e:
+            resp['success'] = False
+            resp['error'] = str(e)
+        self.send_packet(1, json.dumps(resp))
+
     # STATS GATHERING LOOP
     def stats_loop(self):
-        while self.authenticated:
+        while self.authenticated and self.sock:
             try:
                 stats = {
                     "cpu": self.get_cpu_usage(),
@@ -492,6 +614,7 @@ class TermuxAgent:
                     "disk_used": self.get_disk_used(),
                     "disk_total": self.get_disk_total(),
                     "battery": self.get_battery(),
+                    "temperature": self.get_temperature(),
                     "uptime": self.get_uptime(),
                     "ip": self.get_local_ip(),
                     "version": self.version
@@ -502,11 +625,68 @@ class TermuxAgent:
                     "stats": stats
                 }))
             except Exception as e:
+                import traceback
+                traceback.print_exc()
                 print("Error reuniendo métricas:", e)
             
             time.sleep(3)
 
     # METRICS SCRAPERS
+    def get_temperature(self):
+        # 1. Android/Termux: try termux-battery-status command
+        is_android = os.path.exists('/data/data/com.termux') or 'ANDROID_ROOT' in os.environ
+        if is_android:
+            try:
+                out = subprocess.check_output(['termux-battery-status'], timeout=5, stderr=subprocess.DEVNULL).decode('utf-8')
+                data = json.loads(out)
+                if 'temperature' in data:
+                    return round(float(data['temperature']), 1)
+            except:
+                pass
+            
+            # Fallback for Android sys class
+            for path in [
+                '/sys/class/power_supply/battery/temp',
+                '/sys/class/power_supply/battery/batt_temp'
+            ]:
+                if os.path.exists(path):
+                    try:
+                        with open(path, 'r') as f:
+                            t = float(f.read().strip())
+                            if t > 1000:
+                                return round(t / 1000.0, 1)
+                            elif t > 100:
+                                return round(t / 10.0, 1)
+                            return round(t, 1)
+                    except:
+                        pass
+
+        # 2. Desktop Linux: check /sys/class/hwmon/
+        if not IS_WINDOWS:
+            try:
+                for hdir in os.listdir('/sys/class/hwmon'):
+                    name_path = os.path.join('/sys/class/hwmon', hdir, 'name')
+                    if os.path.exists(name_path):
+                        with open(name_path, 'r') as f:
+                            hw_name = f.read().strip()
+                        if hw_name in ('k10temp', 'coretemp', 'cpu_thermal', 'soc_thermal'):
+                            for file in os.listdir(os.path.join('/sys/class/hwmon', hdir)):
+                                if file.startswith('temp') and file.endswith('_input'):
+                                    with open(os.path.join('/sys/class/hwmon', hdir, file), 'r') as f:
+                                        t = float(f.read().strip())
+                                        return round(t / 1000.0, 1)
+                
+                for hdir in os.listdir('/sys/class/hwmon'):
+                    for file in os.listdir(os.path.join('/sys/class/hwmon', hdir)):
+                        if file.startswith('temp') and file.endswith('_input'):
+                            with open(os.path.join('/sys/class/hwmon', hdir, file), 'r') as f:
+                                t = float(f.read().strip())
+                                return round(t / 1000.0, 1)
+            except:
+                pass
+
+        return None
+
     def get_cpu_usage(self):
         if IS_WINDOWS:
             return self._get_cpu_windows()
@@ -730,7 +910,7 @@ class TermuxAgent:
             pass
         
         try:
-            out = subprocess.check_output(['termux-battery-status'], timeout=1)
+            out = subprocess.check_output(['termux-battery-status'], timeout=5, stderr=subprocess.DEVNULL)
             data = json.loads(out)
             return int(data.get('percentage'))
         except:
@@ -743,7 +923,18 @@ class TermuxAgent:
             with open('/proc/uptime', 'r') as f:
                 return float(f.readline().split()[0])
         except:
-            return 0.0
+            pass
+
+        try:
+            # Fallback for Android permission restricted /proc/uptime
+            import datetime
+            out = subprocess.check_output(['uptime', '-s'], timeout=2, stderr=subprocess.DEVNULL).decode('utf-8').strip()
+            boot_time = datetime.datetime.strptime(out, "%Y-%m-%d %H:%M:%S")
+            return float(time.time() - time.mktime(boot_time.timetuple()))
+        except:
+            pass
+
+        return 0.0
 
     def get_local_ip(self):
         try:

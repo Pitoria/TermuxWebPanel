@@ -85,6 +85,7 @@ const mDiskVal = document.getElementById('metrics-disk-val');
 const mDiskProgress = document.getElementById('metrics-disk-progress');
 const mInfoIp = document.getElementById('info-ip');
 const mInfoBattery = document.getElementById('info-battery');
+const mInfoTemperature = document.getElementById('info-temperature');
 const mInfoUptime = document.getElementById('info-uptime');
 const mInfoVersion = document.getElementById('info-version');
 
@@ -346,6 +347,7 @@ function renderDashboardGrid() {
     const cpuVal = srv.stats?.cpu !== undefined ? `${srv.stats.cpu}%` : '-';
     const ramVal = srv.stats ? `${formatBytes(srv.stats.ram_used)} / ${formatBytes(srv.stats.ram_total)}` : '-';
     const diskVal = srv.stats ? `${formatBytes(srv.stats.disk_used)} / ${formatBytes(srv.stats.disk_total)}` : '-';
+    const tempVal = srv.stats?.temperature !== undefined && srv.stats?.temperature !== null ? `${srv.stats.temperature}°C` : '-';
     
     card.innerHTML = `
       <div class="card-header">
@@ -367,8 +369,12 @@ function renderDashboardGrid() {
           <span>RAM</span>
           <strong>${ramVal}</strong>
         </div>
-        <div class="card-stat-item" style="grid-column: span 2; margin-top: 5px;">
-          <span>Almacenamiento</span>
+        <div class="card-stat-item">
+          <span>Temp</span>
+          <strong>${tempVal}</strong>
+        </div>
+        <div class="card-stat-item">
+          <span>Disco</span>
           <strong>${diskVal}</strong>
         </div>
       </div>
@@ -380,6 +386,8 @@ function renderDashboardGrid() {
 }
 
 function showDashboardView() {
+  if (typeof hideGameServersView === 'function') hideGameServersView();
+  
   selectedServerId = null;
   currentServerTitle.textContent = "Dashboard General";
   serverStatusBadge.classList.add('hidden');
@@ -468,6 +476,8 @@ function applyActiveServerPermissions(srv) {
 }
 
 function selectServer(serverId) {
+  if (typeof hideGameServersView === 'function') hideGameServersView();
+  
   selectedServerId = serverId;
   const srv = servers.find(s => s.id === serverId);
   if (!srv) return;
@@ -583,6 +593,7 @@ function updateServerStats(agentId, stats) {
     // 4. Other stats
     mInfoIp.textContent = activeAgentsIP(agentId) || '-';
     mInfoBattery.textContent = stats.battery !== null ? `${stats.battery}%` : 'N/A';
+    mInfoTemperature.textContent = stats.temperature !== undefined && stats.temperature !== null ? `${stats.temperature}°C` : 'N/A';
     mInfoUptime.textContent = formatUptime(stats.uptime);
     mInfoVersion.textContent = stats.version || 'N/A';
 
@@ -623,6 +634,7 @@ function clearStatsView() {
   mDiskProgress.style.width = '0%';
   mInfoIp.textContent = '-';
   mInfoBattery.textContent = '-';
+  mInfoTemperature.textContent = '-';
   mInfoUptime.textContent = '-';
   mInfoVersion.textContent = '-';
   
@@ -1188,15 +1200,26 @@ btnCloseCredentials.onclick = () => {
 };
 
 // SERVER CONFIG MODAL FLOW
-btnServerConfig.onclick = () => {
+btnServerConfig.onclick = async () => {
   const srv = servers.find(s => s.id === selectedServerId);
   if (!srv) return;
+
+  let authToken = '';
+  try {
+    // El token completo solo se entrega bajo pedido y solo a admin
+    const res = await apiFetch(`/api/servers/${srv.id}/token`);
+    const data = await res.json();
+    if (data.token) authToken = data.token;
+  } catch (e) {
+    // Si no es admin o falla, se deja vacío y el agente no queda configurado
+    authToken = '';
+  }
 
   const configJson = {
     server_host: window.location.hostname,
     server_port: 3001,
     agent_id: srv.id,
-    auth_token: srv.token
+    auth_token: authToken
   };
 
   configAgentJson.textContent = JSON.stringify(configJson, null, 2);
@@ -1327,7 +1350,7 @@ function renderUsersList(users) {
     tr.innerHTML = `
       <td><strong>${u.username}</strong></td>
       <td>${roleText}</td>
-      <td>${u.hasApiKeys ? '<span style="color:var(--accent-green);font-size:0.8rem;">Key</span>' : '<span style="color:var(--text-muted);font-size:0.8rem;">—</span>'}</td>
+      <td>${u.hasApiKeys ? '<span style="color:var(--accent-emerald);font-size:0.8rem;">Key</span>' : '<span style="color:var(--text-muted);font-size:0.8rem;">—</span>'}</td>
     `;
     
     tr.onclick = () => selectUserForEdit(u);
@@ -1407,6 +1430,221 @@ const apikeysList = document.getElementById('apikeys-list');
 const btnGenApikey = document.getElementById('btn-gen-apikey');
 let currentApiKeys = [];
 
+function escapeHtmlText(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// Copiar al portapapeles con fallback (el panel tambien puede abrirse por http/IP,
+// donde navigator.clipboard no existe por no ser contexto seguro)
+async function copyToClipboard(text) {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (err) { /* cae al fallback */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.left = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (err) {
+    return false;
+  }
+}
+
+// ── Modal propio para API Keys (reemplaza los alert/prompt del navegador) ──
+let apiKeyModalResolve = null;
+
+function getApiKeyModalEl() {
+  let el = document.getElementById('modal-apikey');
+  if (el) return el;
+  el = document.createElement('div');
+  el.id = 'modal-apikey';
+  el.className = 'modal hidden';
+  el.style.zIndex = '99999';
+  el.innerHTML = `
+    <div class="modal-content" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3 id="apikey-modal-title">API Key</h3>
+        <button class="btn-close-modal" type="button"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body" id="apikey-modal-body"></div>
+      <div class="modal-footer" id="apikey-modal-footer" style="display:flex; gap:10px; justify-content:flex-end; padding:16px 24px; border-top:1px solid var(--border-color);"></div>
+    </div>`;
+  document.body.appendChild(el);
+  el.querySelector('.btn-close-modal').addEventListener('click', () => closeApiKeyModal(null));
+  el.addEventListener('mousedown', (e) => { if (e.target === el) closeApiKeyModal(null); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el.classList.contains('hidden')) closeApiKeyModal(null);
+  });
+  return el;
+}
+
+function closeApiKeyModal(result) {
+  const el = document.getElementById('modal-apikey');
+  if (el) el.classList.add('hidden');
+  const resolve = apiKeyModalResolve;
+  apiKeyModalResolve = null;
+  if (resolve) resolve(result);
+}
+
+function formatKeyDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleString();
+}
+
+function apiKeyStatus(k) {
+  if (!k || !k.expiresAt) return { text: 'Sin vencimiento', color: 'var(--text-muted)' };
+  const t = Date.parse(k.expiresAt);
+  if (!isNaN(t) && t <= Date.now()) return { text: 'Vencida el ' + formatKeyDate(k.expiresAt), color: 'var(--accent-rose)' };
+  return { text: 'Vence el ' + formatKeyDate(k.expiresAt), color: 'var(--accent-emerald)' };
+}
+
+// Pide nombre + duracion. Devuelve { name, expiresInHours } o null si se cancela.
+function askApiKeyData() {
+  return new Promise((resolve) => {
+    const el = getApiKeyModalEl();
+    apiKeyModalResolve = resolve;
+    el.querySelector('#apikey-modal-title').textContent = 'Nueva API Key';
+    el.querySelector('#apikey-modal-body').innerHTML = `
+      <label style="display:block; font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">Nombre</label>
+      <input type="text" id="apikey-name-input" placeholder="ej: opencode-agent" maxlength="60" autocomplete="off" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border-color); background:var(--bg-primary); color:var(--text-main); margin-bottom:16px;">
+      <label style="display:block; font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">Duracion</label>
+      <select id="apikey-duration-input" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border-color); background:var(--bg-primary); color:var(--text-main);">
+        <option value="1">1 hora</option>
+        <option value="24">1 dia</option>
+        <option value="168" selected>7 dias</option>
+        <option value="720">30 dias</option>
+        <option value="2160">90 dias</option>
+        <option value="0">Sin vencimiento</option>
+      </select>
+      <p id="apikey-modal-error" style="color:var(--accent-rose); font-size:0.8rem; margin-top:12px; display:none;"></p>`;
+    const footer = el.querySelector('#apikey-modal-footer');
+    footer.innerHTML = `
+      <button class="btn-outline btn-small" type="button" data-act="cancel" style="padding:10px 18px;">Cancelar</button>
+      <button class="btn-primary btn-small" type="button" data-act="create" style="padding:10px 18px;"><i class="fa-solid fa-key"></i> Generar</button>`;
+    const nameInput = el.querySelector('#apikey-name-input');
+    const durInput = el.querySelector('#apikey-duration-input');
+    const errEl = el.querySelector('#apikey-modal-error');
+    const submit = () => {
+      const name = nameInput.value.trim();
+      if (!name) {
+        errEl.textContent = 'Ponele un nombre a la key.';
+        errEl.style.display = 'block';
+        nameInput.focus();
+        return;
+      }
+      closeApiKeyModal({ name, expiresInHours: Number(durInput.value) || 0 });
+    };
+    footer.querySelector('[data-act="cancel"]').onclick = () => closeApiKeyModal(null);
+    footer.querySelector('[data-act="create"]').onclick = submit;
+    nameInput.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+    el.classList.remove('hidden');
+    setTimeout(() => nameInput.focus(), 50);
+  });
+}
+
+// Muestra la key completa con boton de copiar. Si k.key no existe, explica por que.
+function showApiKeyDetails(k) {
+  return new Promise((resolve) => {
+    const el = getApiKeyModalEl();
+    apiKeyModalResolve = resolve;
+    el.querySelector('#apikey-modal-title').textContent = k && k.name ? ('API Key: ' + k.name) : 'API Key';
+    const body = el.querySelector('#apikey-modal-body');
+    const status = apiKeyStatus(k);
+
+    if (!k || !k.key) {
+      body.innerHTML = `
+        <p style="font-size:0.88rem; color:var(--text-muted); line-height:1.5;">
+          Esta key se creó antes de que el panel guardara el valor completo. Solo queda el prefijo
+          <code style="color:var(--text-main);">${escapeHtmlText((k && (k.keyPrefix || k.prefix)) || '...')}</code>,
+          así que no se puede volver a mostrar.
+        </p>
+        <p style="font-size:0.85rem; color:var(--text-muted); margin-top:10px;">
+          Si la necesitás, revocala con el tacho de basura y generá una nueva.
+        </p>`;
+    } else {
+      body.innerHTML = `
+        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
+          Usala como <code>Authorization: Bearer &lt;key&gt;</code>.
+        </p>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input type="text" id="apikey-value-input" readonly style="flex:1; min-width:0; padding:10px 12px; border-radius:10px; border:1px solid var(--border-color); background:var(--bg-primary); color:var(--text-main); font-family:monospace; font-size:0.8rem;">
+          <button class="btn-primary btn-small" type="button" id="apikey-value-copy" style="padding:10px 14px; white-space:nowrap;"><i class="fa-solid fa-copy"></i> Copiar</button>
+        </div>
+        <p style="font-size:0.75rem; color:${status.color}; margin-top:12px;">${escapeHtmlText(status.text)}</p>`;
+      body.querySelector('#apikey-value-input').value = k.key;
+      const copyBtn = body.querySelector('#apikey-value-copy');
+      copyBtn.onclick = async () => {
+        const ok = await copyToClipboard(k.key);
+        copyBtn.innerHTML = ok
+          ? '<i class="fa-solid fa-check"></i> Copiada'
+          : '<i class="fa-solid fa-xmark"></i> Error';
+        setTimeout(() => { copyBtn.innerHTML = '<i class="fa-solid fa-copy"></i> Copiar'; }, 1800);
+      };
+    }
+
+    const footer = el.querySelector('#apikey-modal-footer');
+    footer.innerHTML = `<button class="btn-primary btn-small" type="button" style="padding:10px 18px;">Listo</button>`;
+    footer.querySelector('button').onclick = () => closeApiKeyModal(null);
+    el.classList.remove('hidden');
+  });
+}
+
+function showApiKeyMessage(title, message) {
+  return new Promise((resolve) => {
+    const el = getApiKeyModalEl();
+    apiKeyModalResolve = resolve;
+    el.querySelector('#apikey-modal-title').textContent = title;
+    el.querySelector('#apikey-modal-body').innerHTML =
+      `<p style="font-size:0.88rem; color:var(--text-muted); line-height:1.5;">${escapeHtmlText(message)}</p>`;
+    const footer = el.querySelector('#apikey-modal-footer');
+    footer.innerHTML = `<button class="btn-primary btn-small" type="button" style="padding:10px 18px;">Listo</button>`;
+    footer.querySelector('button').onclick = () => closeApiKeyModal(null);
+    el.classList.remove('hidden');
+  });
+}
+
+function confirmApiKeyRevoke(name) {
+  return new Promise((resolve) => {
+    const el = getApiKeyModalEl();
+    apiKeyModalResolve = resolve;
+    el.querySelector('#apikey-modal-title').textContent = 'Revocar API Key';
+    el.querySelector('#apikey-modal-body').innerHTML = `
+      <p style="font-size:0.88rem; color:var(--text-muted); line-height:1.5;">
+        ¿Seguro que querés revocar <strong style="color:var(--text-main);">${escapeHtmlText(name || 'esta key')}</strong>?
+      </p>
+      <p style="font-size:0.85rem; color:var(--text-muted); margin-top:10px;">
+        Los agentes que la estén usando pierden el acceso al instante. No se puede deshacer.
+      </p>`;
+    const footer = el.querySelector('#apikey-modal-footer');
+    footer.innerHTML = `
+      <button class="btn-outline btn-small" type="button" data-act="cancel" style="padding:10px 18px;">Cancelar</button>
+      <button class="btn-danger btn-small" type="button" data-act="ok" style="padding:10px 18px;"><i class="fa-solid fa-trash-can"></i> Revocar</button>`;
+    footer.querySelector('[data-act="cancel"]').onclick = () => closeApiKeyModal(false);
+    footer.querySelector('[data-act="ok"]').onclick = () => closeApiKeyModal(true);
+    el.classList.remove('hidden');
+  });
+}
+
 function renderApiKeys(keys) {
   currentApiKeys = keys || [];
   apikeysList.innerHTML = '';
@@ -1418,29 +1656,50 @@ function renderApiKeys(keys) {
     const div = document.createElement('div');
     div.className = 'server-perm-item';
     div.style.borderBottom = '1px solid rgba(255,255,255,0.05)';
+    const status = apiKeyStatus(k);
     div.innerHTML = `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0;">
         <div style="flex:1; min-width:0;">
-          <div style="font-size:0.85rem; color:var(--text-primary);">${k.name}</div>
-          <code style="font-size:0.75rem; color:var(--text-muted); word-break:break-all;">${k.keyPrefix || (k.key ? k.key.substring(0, 12) + '...' : '...')}</code>
-          <div style="font-size:0.7rem; color:var(--text-muted); margin-top:2px;">${new Date(k.createdAt).toLocaleDateString()}</div>
+          <div style="font-size:0.85rem; color:var(--text-main);">${escapeHtmlText(k.name)}</div>
+          <code style="font-size:0.75rem; color:var(--text-muted); word-break:break-all;">${escapeHtmlText(k.keyPrefix || (k.key ? k.key.substring(0, 12) + '...' : '...'))}</code>
+          <div style="font-size:0.7rem; color:var(--text-muted); margin-top:2px;">
+            Creada el ${new Date(k.createdAt).toLocaleDateString()} &middot; <span style="color:${status.color};">${escapeHtmlText(status.text)}</span>
+          </div>
         </div>
-        <button class="btn-small btn-outline copy-key-btn" data-key="${k.key}" title="Copiar API Key" style="flex-shrink:0;"><i class="fa-solid fa-copy"></i></button>
-        <button class="btn-small btn-danger revoke-key-btn" data-key="${k.key}" title="Revocar API Key" style="flex-shrink:0;"><i class="fa-solid fa-trash-can"></i></button>
+        <button class="btn-small btn-outline view-key-btn" data-idx="${i}" title="Ver API Key" style="flex-shrink:0;"><i class="fa-solid fa-eye"></i></button>
+        <button class="btn-small btn-outline copy-key-btn" data-idx="${i}" title="Copiar API Key" style="flex-shrink:0;"><i class="fa-solid fa-copy"></i></button>
+        <button class="btn-small btn-danger revoke-key-btn" data-id="${escapeHtmlText(k.id || '')}" title="Revocar API Key" style="flex-shrink:0;"><i class="fa-solid fa-trash-can"></i></button>
       </div>
     `;
     apikeysList.appendChild(div);
   });
   
-  // Copy buttons
-  apikeysList.querySelectorAll('.copy-key-btn').forEach(btn => {
+  // Ver key completa
+  apikeysList.querySelectorAll('.view-key-btn').forEach(btn => {
     btn.onclick = (e) => {
       e.stopPropagation();
-      const fullKey = btn.getAttribute('data-key');
-      navigator.clipboard.writeText(fullKey).then(() => {
+      const k = currentApiKeys[Number(btn.getAttribute('data-idx'))];
+      if (k) showApiKeyDetails(k);
+    };
+  });
+
+  // Copy buttons
+  apikeysList.querySelectorAll('.copy-key-btn').forEach(btn => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const k = currentApiKeys[Number(btn.getAttribute('data-idx'))];
+      if (!k) return;
+      if (!k.key) {
+        showApiKeyDetails(k);
+        return;
+      }
+      const ok = await copyToClipboard(k.key);
+      if (ok) {
         btn.innerHTML = '<i class="fa-solid fa-check"></i>';
         setTimeout(() => { btn.innerHTML = '<i class="fa-solid fa-copy"></i>'; }, 2000);
-      }).catch(() => {});
+      } else {
+        showApiKeyMessage('No se pudo copiar', 'El navegador bloqueó el portapapeles. Abrí el ojo para ver la key y copiala a mano.');
+      }
     };
   });
   
@@ -1448,18 +1707,25 @@ function renderApiKeys(keys) {
   apikeysList.querySelectorAll('.revoke-key-btn').forEach(btn => {
     btn.onclick = async (e) => {
       e.stopPropagation();
-      const fullKey = btn.getAttribute('data-key');
-      if (!confirm('Revocar esta API Key? Los agentes que la usen perderan acceso inmediatamente.')) return;
+      const keyId = btn.getAttribute('data-id');
+      if (!keyId) return;
+      const idx = Number(btn.closest('.server-perm-item')?.querySelector('.view-key-btn')?.getAttribute('data-idx'));
+      const keyName = currentApiKeys[idx] ? currentApiKeys[idx].name : '';
+      const ok = await confirmApiKeyRevoke(keyName);
+      if (!ok) return;
       try {
         const user = currentUsersListData.find(u => u.username.toLowerCase() === selectedEditUsername?.toLowerCase());
         if (!user) return;
-        const res = await apiFetch(`/api/api-keys/${user.username}/${fullKey}`, { method: 'DELETE' });
+        const res = await apiFetch(`/api/api-keys/${user.username}/${keyId}`, { method: 'DELETE' });
         const data = await res.json();
         if (data.success) {
-          renderApiKeys(currentApiKeys.filter(k => k.key !== fullKey));
+          renderApiKeys(currentApiKeys.filter(k => k.id !== keyId));
+        } else {
+          showApiKeyMessage('No se pudo revocar', data.error || 'Error desconocido del panel.');
         }
       } catch (err) {
         console.error('Error revoking key:', err);
+        showApiKeyMessage('Error de conexion', 'No se pudo hablar con el panel.');
       }
     };
   });
@@ -1468,25 +1734,23 @@ function renderApiKeys(keys) {
 if (btnGenApikey) {
   btnGenApikey.onclick = async () => {
     if (!selectedEditUsername) return;
-    const name = prompt('Nombre para esta API Key (ej: "opencode-agent"):');
-    if (!name || !name.trim()) return;
+    const form = await askApiKeyData();
+    if (!form) return;
     try {
       const res = await apiFetch('/api/api-keys', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: selectedEditUsername, name: name.trim() })
+        body: JSON.stringify({ username: selectedEditUsername, name: form.name, expiresInHours: form.expiresInHours })
       });
       const data = await res.json();
       if (data.success) {
-        // Show the full key to the user once
-        alert('API Key generada:\n\n' + data.key + '\n\nGuárdala en un lugar seguro. No se mostrará nuevamente.');
-        // Reload keys for this user
-        renderApiKeys([...currentApiKeys, { name: data.name, key: data.key, keyPrefix: data.key.substring(0, 12) + '...', createdAt: data.createdAt }]);
+        await loadUserApiKeys(selectedEditUsername);
+        await showApiKeyDetails({ name: data.name, key: data.key, expiresAt: data.expiresAt });
       } else {
-        alert('Error: ' + (data.error || 'No se pudo generar la API key'));
+        await showApiKeyMessage('No se pudo generar', data.error || 'Error desconocido del panel.');
       }
     } catch (err) {
-      alert('Error al conectar con el servidor');
+      await showApiKeyMessage('Error de conexion', 'No se pudo hablar con el panel. Revisá la conexión y probá de nuevo.');
     }
   };
 }
