@@ -8,6 +8,11 @@ let selectedConsoleServerId = null;
 let consolePollInterval = null;
 let agentsById = {};
 let discoverAgentsLoaded = false;
+let consoleHasContent = false;
+
+function gsT(key, vars) {
+  return typeof t === 'function' ? t(key, vars) : key;
+}
 
 document.addEventListener('DOMContentLoaded', () => {
   if (consolePollInterval) clearInterval(consolePollInterval);
@@ -25,7 +30,7 @@ window.showGameServersView = function() {
   if (viewDashboard) viewDashboard.classList.add('hidden');
   if (viewServer) viewServer.classList.add('hidden');
   
-  if (currentServerTitle) currentServerTitle.innerText = "Servicios";
+  if (currentServerTitle) currentServerTitle.innerText = gsT('gs.title');
   if (serverStatusBadge) serverStatusBadge.classList.add('hidden');
   if (btnServerConfig) btnServerConfig.classList.add('hidden');
   if (btnDeleteServer) btnDeleteServer.classList.add('hidden');
@@ -49,6 +54,26 @@ window.hideGameServersView = function() {
   if (consolePollInterval) {
     clearInterval(consolePollInterval);
     consolePollInterval = null;
+  }
+};
+
+window.refreshGameServersLanguage = function() {
+  const input = document.getElementById('game-console-input');
+  if (input) input.setAttribute('placeholder', gsT('gs.commandPlaceholder'));
+
+  const results = document.getElementById('discover-results');
+  if (results && results.children.length === 0) {
+    results.textContent = gsT('gs.detectHint');
+  }
+
+  const wrapper = document.getElementById('game-console-terminal-wrapper');
+  if (wrapper && !consoleHasContent) {
+    wrapper.textContent = gsT('gs.selectServer');
+  }
+
+  if (activeGameServers.length > 0) {
+    renderMinimalistTabs(activeGameServers);
+    updateConsoleHeaderControls();
   }
 };
 
@@ -94,7 +119,7 @@ function renderMinimalistTabs(servers) {
     const isActive = s.id === selectedConsoleServerId;
     const isOnline = s.online;
     
-    const dotColor = isOnline ? '#22c55e' : '#ef4444';
+    const dotColor = isOnline ? 'var(--accent-emerald)' : 'var(--accent-rose)';
     const dotShadow = isOnline ? `0 0 8px ${dotColor}` : 'none';
     
     let serverIcon = '<i class="fa-solid fa-server"></i>';
@@ -114,7 +139,7 @@ function renderMinimalistTabs(servers) {
       cursor: pointer; 
       border: 1px solid ${isActive ? 'rgba(59, 130, 246, 0.5)' : 'transparent'}; 
       background: ${isActive ? 'rgba(59, 130, 246, 0.1)' : 'transparent'}; 
-      color: ${isActive ? '#fff' : '#a1a1aa'}; 
+      color: ${isActive ? 'var(--text-main)' : 'var(--text-muted)'}; 
       transition: all 0.2s; 
       white-space: nowrap;
     `;
@@ -122,7 +147,7 @@ function renderMinimalistTabs(servers) {
     btn.innerHTML = `
       ${serverIcon}
       <span>${s.name}</span>
-      ${s.agentId ? `<span style="font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 5px; border-radius: 4px; background: rgba(56, 189, 248, 0.12); color: #38bdf8;">${(agentsById[s.agentId] || s.agentId)}</span>` : ''}
+      ${s.agentId ? `<span style="font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 5px; border-radius: 4px; background: rgba(56, 189, 248, 0.12); color: var(--accent-sky);">${(agentsById[s.agentId] || s.agentId)}</span>` : ''}
       <span style="width: 6px; height: 6px; border-radius: 50%; background: ${dotColor}; box-shadow: ${dotShadow}; margin-left: 4px;"></span>
     `;
     
@@ -132,14 +157,14 @@ function renderMinimalistTabs(servers) {
     // Botón eliminar (solo admin en el backend)
     const btnDel = document.createElement('button');
     btnDel.innerHTML = '<i class="fa-solid fa-trash-can" style="font-size: 11px;"></i>';
-    btnDel.title = 'Eliminar servidor';
+    btnDel.title = gsT('gs.deleteTitle');
     btnDel.style.cssText = `
       margin-left: 6px;
       padding: 4px 8px;
       border-radius: 6px;
       border: none;
       background: rgba(239, 68, 68, 0.15);
-      color: #f87171;
+      color: var(--accent-rose);
       cursor: pointer;
       font-size: 11px;
       display: flex;
@@ -155,7 +180,7 @@ function renderMinimalistTabs(servers) {
 }
 
 window.deleteGameServer = async function(serverId, name) {
-  if (!confirm(`¿Estás seguro de eliminar el servidor "${name}"?`)) return;
+  if (!confirm(gsT('gs.deleteConfirm', { name }))) return;
   try {
     const res = await fetch(`/api/game-servers/${serverId}`, {
       method: 'DELETE',
@@ -166,10 +191,10 @@ window.deleteGameServer = async function(serverId, name) {
       loadGameServersData();
     } else {
       const data = await res.json();
-      alert('Error: ' + (data.error || 'No se pudo eliminar'));
+      alert('Error: ' + (data.error || gsT('gs.deleteError')));
     }
   } catch (err) {
-    alert('Error al eliminar: ' + err.message);
+    alert(gsT('gs.deleteFailed') + err.message);
   }
 };
 
@@ -185,17 +210,17 @@ function updateConsoleHeaderControls() {
 
   const isOnline = s.online;
   const badgeHtml = isOnline 
-    ? `<span style="background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px;">ONLINE</span>`
-    : `<span style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px;">OFFLINE</span>`;
+    ? `<span style="background: rgba(34, 197, 94, 0.15); color: var(--accent-emerald); border: 1px solid rgba(34, 197, 94, 0.3); padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px;">${gsT('gs.online')}</span>`
+    : `<span style="background: rgba(239, 68, 68, 0.15); color: var(--accent-rose); border: 1px solid rgba(239, 68, 68, 0.3); padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px;">${gsT('gs.offline')}</span>`;
 
   controlsContainer.innerHTML = `
     <div style="display: flex; align-items: center; gap: 16px;">
       ${badgeHtml}
-      <span style="font-family: monospace; font-size: 12px; color: #38bdf8; font-weight: 700;" title="Consumo de RAM"><i class="fa-solid fa-memory" style="margin-right:4px;"></i>${s.memory}</span>
-      <div style="display: flex; gap: 6px; border-left: 1px solid #27272a; padding-left: 16px;">
-        <button onclick="triggerGameServerAction('${s.id}', 'start')" class="btn-primary" style="background: ${isOnline ? '#27272a' : '#16a34a'}; color: ${isOnline ? '#71717a' : '#fff'}; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: ${isOnline ? 'not-allowed' : 'pointer'};" ${isOnline ? 'disabled' : ''}><i class="fa-solid fa-play"></i> Iniciar</button>
-        <button onclick="triggerGameServerAction('${s.id}', 'stop')" class="btn-primary" style="background: ${!isOnline ? '#27272a' : '#dc2626'}; color: ${!isOnline ? '#71717a' : '#fff'}; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: ${!isOnline ? 'not-allowed' : 'pointer'};" ${!isOnline ? 'disabled' : ''}><i class="fa-solid fa-stop"></i> Detener</button>
-        <button onclick="triggerGameServerAction('${s.id}', 'restart')" class="btn-secondary" style="background: #27272a; color: ${!isOnline ? '#71717a' : '#fff'}; border: 1px solid #3f3f46; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: ${!isOnline ? 'not-allowed' : 'pointer'};" ${!isOnline ? 'disabled' : ''}><i class="fa-solid fa-rotate"></i> Reiniciar</button>
+      <span style="font-family: monospace; font-size: 12px; color: var(--accent-sky); font-weight: 700;" title="${gsT('gs.memoryTitle')}"><i class="fa-solid fa-memory" style="margin-right:4px;"></i>${s.memory}</span>
+      <div style="display: flex; gap: 6px; border-left: 1px solid var(--border-color); padding-left: 16px;">
+        <button onclick="triggerGameServerAction('${s.id}', 'start')" class="btn-primary" style="background: ${isOnline ? 'var(--btn-disabled-bg)' : 'var(--accent-emerald)'}; color: ${isOnline ? 'var(--btn-disabled-text)' : '#fff'}; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: ${isOnline ? 'not-allowed' : 'pointer'};" ${isOnline ? 'disabled' : ''}><i class="fa-solid fa-play"></i> ${gsT('gs.start')}</button>
+        <button onclick="triggerGameServerAction('${s.id}', 'stop')" class="btn-primary" style="background: ${!isOnline ? 'var(--btn-disabled-bg)' : 'var(--accent-rose)'}; color: ${!isOnline ? 'var(--btn-disabled-text)' : '#fff'}; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: ${!isOnline ? 'not-allowed' : 'pointer'};" ${!isOnline ? 'disabled' : ''}><i class="fa-solid fa-stop"></i> ${gsT('gs.stop')}</button>
+        <button onclick="triggerGameServerAction('${s.id}', 'restart')" class="btn-secondary" style="background: var(--bg-tertiary); color: ${!isOnline ? 'var(--btn-disabled-text)' : 'var(--text-main)'}; border: 1px solid var(--border-color); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: ${!isOnline ? 'not-allowed' : 'pointer'};" ${!isOnline ? 'disabled' : ''}><i class="fa-solid fa-rotate"></i> ${gsT('gs.restart')}</button>
       </div>
     </div>
   `;
@@ -222,6 +247,7 @@ async function refreshActiveConsoleLog() {
     if (data.console) {
       const isScrolledToBottom = wrapper.scrollHeight - wrapper.clientHeight <= wrapper.scrollTop + 50;
       wrapper.innerText = data.console;
+      consoleHasContent = true;
       if (isScrolledToBottom) {
         wrapper.scrollTop = wrapper.scrollHeight;
       }
@@ -250,7 +276,7 @@ window.sendGameConsoleCommand = async function(e) {
     });
     setTimeout(refreshActiveConsoleLog, 300);
   } catch (err) {
-    alert('Error al enviar comando: ' + err.message);
+    alert(gsT('gs.commandError') + err.message);
   }
 };
 
@@ -258,7 +284,7 @@ window.triggerGameServerAction = async function(serverId, action) {
   const s = activeGameServers.find(item => item.id === serverId);
   const name = s ? s.name : serverId;
   
-  if (action === 'stop' && !confirm(`¿Estás seguro de detener el servidor ${name}?`)) {
+  if (action === 'stop' && !confirm(gsT('gs.stopConfirm', { name }))) {
     return;
   }
 
@@ -278,7 +304,7 @@ window.triggerGameServerAction = async function(serverId, action) {
       alert('Error: ' + data.error);
     }
   } catch (err) {
-    alert('Error al ejecutar acción: ' + err.message);
+    alert(gsT('gs.actionError') + err.message);
   }
 };
 
@@ -290,8 +316,8 @@ window.openGameServerModal = function(serverId = null) {
 
   const results = document.getElementById('discover-results');
   if (results) {
-    results.style.color = '#a1a1aa';
-    results.textContent = 'Elegí un equipo y tocá "Buscar" para ver sus sesiones de tmux.';
+    results.style.color = 'var(--text-muted)';
+    results.textContent = gsT('gs.detectHint');
   }
   loadDiscoverAgents();
 
@@ -363,7 +389,7 @@ window.saveGameServerConfig = async function(e) {
       loadGameServersData();
     }
   } catch (err) {
-    alert('Error al guardar configuración: ' + err.message);
+    alert(gsT('gs.saveError') + err.message);
   }
 };
 
@@ -409,7 +435,7 @@ async function loadDiscoverAgents() {
       agentsById[a.id] = a.name;
       const opt = document.createElement('option');
       opt.value = a.id;
-      opt.textContent = a.name + (a.online ? '' : ' (offline)');
+      opt.textContent = a.name + (a.online ? '' : ' (' + gsT('gs.offline').toLowerCase() + ')');
       sel.appendChild(opt);
     });
     discoverAgentsLoaded = true;
@@ -425,22 +451,22 @@ window.discoverServices = async function() {
 
   const agentId = sel.value;
   if (!agentId) {
-    box.textContent = 'No hay equipos registrados.';
+    box.textContent = gsT('gs.noAgents');
     return;
   }
 
-  box.style.color = '#a1a1aa';
-  box.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Buscando sesiones...';
+  box.style.color = 'var(--text-muted)';
+  box.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${gsT('gs.searching')}`;
 
   try {
     const res = await fetch('/api/game-servers/discover/' + encodeURIComponent(agentId), {
       headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'No se pudo buscar');
+    if (!res.ok) throw new Error(data.error || gsT('gs.searchError'));
     renderDiscoveredSessions(data.sessions || [], agentId);
   } catch (err) {
-    box.style.color = '#f87171';
+    box.style.color = 'var(--accent-rose)';
     box.textContent = 'Error: ' + err.message;
   }
 };
@@ -450,40 +476,40 @@ function renderDiscoveredSessions(sessions, agentId) {
   if (!box) return;
 
   if (sessions.length === 0) {
-    box.style.color = '#f59e0b';
-    box.textContent = 'No hay sesiones de tmux activas en ese equipo.';
+    box.style.color = 'var(--accent-amber)';
+    box.textContent = gsT('gs.noSessions');
     return;
   }
 
-  box.style.color = '#a1a1aa';
+  box.style.color = 'var(--text-muted)';
   box.innerHTML = '';
   const list = document.createElement('div');
   list.style.cssText = 'display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto;';
 
   sessions.forEach(s => {
     const row = document.createElement('div');
-    row.style.cssText = 'display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #27272a; border-radius: 8px; background: #09090b;';
+    row.style.cssText = 'display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-input);';
 
     const info = document.createElement('div');
     info.style.cssText = 'flex: 1; min-width: 0;';
     info.innerHTML = `
-      <div style="font-family: monospace; color: #fff; font-weight: 700; font-size: 13px;">${escHtml(s.name)}</div>
-      <div style="color: #71717a; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+      <div style="font-family: monospace; color: var(--text-main); font-weight: 700; font-size: 13px;">${escHtml(s.name)}</div>
+      <div style="color: var(--text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
         ${escHtml(s.command || '?')} &middot; ${escHtml(s.path || '')}
       </div>`;
     row.appendChild(info);
 
     if (s.alreadyAdded) {
       const tag = document.createElement('span');
-      tag.style.cssText = 'font-size: 10px; font-weight: 800; color: #4ade80; white-space: nowrap;';
-      tag.textContent = 'YA AGREGADO';
+      tag.style.cssText = 'font-size: 10px; font-weight: 800; color: var(--accent-emerald); white-space: nowrap;';
+      tag.textContent = gsT('gs.alreadyAdded');
       row.appendChild(tag);
     } else {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn-primary';
       btn.style.cssText = 'padding: 6px 10px; font-size: 11px; white-space: nowrap;';
-      btn.innerHTML = '<i class="fa-solid fa-plus"></i> Agregar';
+      btn.innerHTML = `<i class="fa-solid fa-plus"></i> ${gsT('gs.add')}`;
       btn.onclick = () => addDiscoveredServer(s, agentId, btn);
       row.appendChild(btn);
     }
@@ -524,11 +550,16 @@ async function addDiscoveredServer(session, agentId, btn) {
       },
       body: JSON.stringify({ servers })
     });
-    if (!res.ok) throw new Error('No se pudo guardar');
+    if (!res.ok) throw new Error(gsT('gs.saveFailed'));
     await loadGameServersData();
     await window.discoverServices();
   } catch (err) {
-    alert('Error al agregar: ' + err.message);
-    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-plus"></i> Agregar'; }
+    alert(gsT('gs.addError') + err.message);
+    if (btn) { btn.disabled = false; btn.innerHTML = `<i class="fa-solid fa-plus"></i> ${gsT('gs.add')}`; }
   }
+}
+
+// Aplicar idioma actual a los textos dinamicos al cargar el modulo
+if (typeof window.refreshGameServersLanguage === 'function') {
+  window.refreshGameServersLanguage();
 }

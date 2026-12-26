@@ -130,6 +130,715 @@ async function apiFetch(url, options = {}) {
   return res;
 }
 
+// ==========================================
+// I18N (Español / English) & PREFERENCIAS ESTETICAS
+// ==========================================
+const PREFS_STORAGE_KEY = 'twp_preferences';
+const DEFAULT_PREFERENCES = { theme: 'dark', serversView: 'cards', language: 'es' };
+let userPreferences = { ...DEFAULT_PREFERENCES };
+
+const I18N = {
+  es: {
+    'app.title': 'Termux Hub - Panel de Control',
+    'common.user': 'Usuario',
+    'common.password': 'Contraseña',
+    'common.cancel': 'Cancelar',
+    'common.save': 'Guardar',
+    'common.saveChanges': 'Guardar Cambios',
+    'common.close': 'Cerrar',
+    'common.done': 'Listo',
+    'common.delete': 'Eliminar',
+    'common.online': 'Online',
+    'common.offline': 'Offline',
+    'common.disconnected': 'Desconectado',
+    'common.loading': 'Cargando...',
+    'common.saving': 'Guardando...',
+    'common.saved': 'Guardado',
+    'common.name': 'Nombre',
+    'common.connectionError': 'Error al conectar con el servidor',
+
+    'login.subtitle': 'Inicia sesión para administrar tus servidores localmente',
+    'login.userPlaceholder': 'Ingresa tu usuario...',
+    'login.passPlaceholder': 'Ingresa tu contraseña...',
+    'login.submit': 'Ingresar',
+    'login.invalid': 'Usuario o contraseña incorrectos',
+    'login.required': 'Usuario y contraseña son requeridos',
+    'login.tooMany': 'Demasiados intentos. Esperá unos minutos.',
+    'login.connectionError': 'Error al conectar con el servidor',
+
+    'nav.consolas': 'CONSOLAS',
+    'nav.services': 'Servicios',
+    'nav.servers': 'SERVIDORES',
+    'nav.newServer': 'Nuevo Servidor',
+    'nav.appearance': 'Apariencia',
+    'nav.users': 'Usuarios',
+    'nav.updateAgents': 'Actualizar Agentes',
+    'nav.logout': 'Salir',
+
+    'dashboard.title': 'Dashboard General',
+    'dashboard.welcomeTitle': 'Bienvenido al Panel de Gestión',
+    'dashboard.welcomeSubtitle': 'Maneja todos tus servidores basados en Termux desde un solo lugar de forma centralizada.',
+    'dashboard.empty': 'No tienes ningún servidor registrado.',
+    'dashboard.emptyHint': 'Presiona "Nuevo Servidor" en el menú inferior para agregar uno.',
+    'dashboard.added': 'Agregado:',
+
+    'topbar.buttons': 'Botones',
+    'topbar.agentConfig': 'Config Agente',
+
+    'tabs.console': 'Consola',
+    'tabs.files': 'Archivos',
+    'tabs.metrics': 'Recursos',
+
+    'console.tip': 'Ctrl/Alt se activan para la próxima tecla. Botones útiles si estás desde el celular.',
+    'console.agentOffline': 'El servidor está desconectado. Ejecuta el agente en tu Termux para abrir la consola.',
+    'console.disconnected': '[Agente desconectado de la red local]',
+
+    'files.newFile': 'Nuevo Archivo',
+    'files.newFolder': 'Nueva Carpeta',
+    'files.upload': 'Subir Archivo',
+    'files.name': 'Nombre',
+    'files.size': 'Tamaño',
+    'files.modified': 'Modificado',
+    'files.actions': 'Acciones',
+    'files.loading': 'Cargando archivos...',
+    'files.loadError': 'Error al cargar directorio:',
+    'files.empty': 'Directorio vacío.',
+    'files.download': 'Descargar',
+    'files.edit': 'Editar',
+    'files.delete': 'Eliminar',
+    'files.newFolderPrompt': 'Nombre de la nueva carpeta:',
+    'files.mkdirError': 'Error al crear carpeta: ',
+    'files.newFilePrompt': 'Nombre del nuevo archivo (ej. script.sh):',
+    'files.createError': 'Error al crear archivo: ',
+    'files.deleteConfirm': '¿Estás seguro de que deseas eliminar {type} "{name}"?',
+    'files.deleteConfirmFolder': 'la carpeta',
+    'files.deleteConfirmFile': 'el archivo',
+    'files.deleteError': 'Error al eliminar: ',
+    'files.uploading': 'Subiendo {progress}%',
+    'files.uploadError': 'Error al subir archivo: ',
+    'files.uploadNetworkError': 'Error de red al subir archivo',
+    'files.downloadError': 'Error al iniciar la descarga: ',
+
+    'editor.title': 'Editar Archivo',
+    'editor.loading': 'Cargando contenido...',
+    'editor.editTitle': 'Editar: {name}',
+    'editor.readError': 'Error al leer archivo: ',
+    'editor.saveError': 'Error al guardar el archivo: ',
+
+    'metrics.cpu': 'Uso de CPU',
+    'metrics.ram': 'Memoria RAM',
+    'metrics.disk': 'Almacenamiento',
+    'metrics.info': 'Información',
+    'metrics.ip': 'IP Celular:',
+    'metrics.battery': 'Batería:',
+    'metrics.temperature': 'Temperatura:',
+    'metrics.uptime': 'Tiempo Activo:',
+    'metrics.agentVersion': 'Versión Agente:',
+    'metrics.chartTitle': 'Historial de Recursos',
+
+    'stats.cpu': 'CPU',
+    'stats.ram': 'RAM',
+    'stats.temp': 'Temp',
+    'stats.disk': 'Disco',
+
+    'gs.title': 'Servicios',
+    'gs.subtitle': 'Consolas y control de los servicios activos',
+    'gs.configure': 'Configurar',
+    'gs.refresh': 'Actualizar',
+    'gs.selectServer': '[Selecciona un servidor arriba...]',
+    'gs.commandPlaceholder': 'Comando (ej. /say Hola)...',
+    'gs.send': 'Enviar',
+    'gs.modalTitle': 'Configurar Servidor de Juegos',
+    'gs.detectTitle': 'DETECTAR SERVICIOS ACTIVOS',
+    'gs.search': 'Buscar',
+    'gs.detectHint': 'Elegí un equipo y tocá "Buscar" para ver sus sesiones de tmux.',
+    'gs.directory': 'Directorio',
+    'gs.startCmd': 'Start Cmd',
+    'gs.stopCmd': 'Stop Cmd',
+    'gs.start': 'Iniciar',
+    'gs.stop': 'Detener',
+    'gs.restart': 'Reiniciar',
+    'gs.online': 'ONLINE',
+    'gs.offline': 'OFFLINE',
+    'gs.memoryTitle': 'Consumo de RAM',
+    'gs.deleteTitle': 'Eliminar servidor',
+    'gs.deleteConfirm': '¿Estás seguro de eliminar el servidor "{name}"?',
+    'gs.deleteError': 'No se pudo eliminar',
+    'gs.deleteFailed': 'Error al eliminar: ',
+    'gs.stopConfirm': '¿Estás seguro de detener el servidor {name}?',
+    'gs.commandError': 'Error al enviar comando: ',
+    'gs.actionError': 'Error al ejecutar acción: ',
+    'gs.saveError': 'Error al guardar configuración: ',
+    'gs.noAgents': 'No hay equipos registrados.',
+    'gs.searching': 'Buscando sesiones...',
+    'gs.noSessions': 'No hay sesiones de tmux activas en ese equipo.',
+    'gs.alreadyAdded': 'YA AGREGADO',
+    'gs.add': 'Agregar',
+    'gs.addError': 'Error al agregar: ',
+    'gs.searchError': 'No se pudo buscar',
+    'gs.saveFailed': 'No se pudo guardar',
+
+    'addServer.title': 'Registrar Nuevo Servidor Termux',
+    'addServer.nameLabel': 'Nombre del Servidor',
+    'addServer.namePlaceholder': 'Ej. Minecraft Celular',
+    'addServer.generate': 'Generar Credenciales',
+    'addServer.successTitle': '¡Servidor Registrado Exitosamente!',
+    'addServer.successSteps': 'Para conectar tu celular, sigue estos pasos:',
+    'addServer.step1': 'Copia el archivo del agente en la carpeta principal de tu Termux:',
+    'addServer.step2a': 'Crea el archivo de configuración',
+    'addServer.step2b': 'con los siguientes datos:',
+    'addServer.step3': 'Ejecuta el agente en segundo plano en tu Termux:',
+    'addServer.done': 'Completado',
+    'addServer.registerError': 'Error al registrar el servidor en el panel.',
+
+    'agentConfig.title': 'Configuración del Agente',
+    'agentConfig.desc': 'Crea un archivo llamado <code>config.json</code> en el mismo directorio de tu agente de Termux con este contenido:',
+
+    'qb.title': 'Configurar Botones Rápidos',
+    'qb.help': 'Crea botones para ejecutar comandos frecuentes. Agrega <code>\\n</code> al final para simular Enter.',
+    'qb.add': 'Agregar Botón',
+    'qb.labelPlaceholder': 'Nombre (Ej: Iniciar)',
+    'qb.cmdPlaceholder': 'Comando (Ej: ./start.sh\\n)',
+    'qb.colorGray': 'Gris',
+    'qb.colorGreen': 'Verde',
+    'qb.colorRed': 'Rojo',
+    'qb.saveError': 'Error al guardar',
+    'qb.connectionError': 'Error de conexión',
+
+    'users.title': 'Administrar Usuarios',
+    'users.registered': 'Usuarios Registrados',
+    'users.user': 'Usuario',
+    'users.role': 'Rol',
+    'users.api': 'API',
+    'users.newUser': 'Nuevo Usuario',
+    'users.createNew': 'Crear Nuevo',
+    'users.username': 'Nombre de Usuario',
+    'users.namePlaceholder': 'Ej: fido',
+    'users.passwordPlaceholder': 'Contraseña...',
+    'users.roleLabel': 'Rol',
+    'users.permissionsTitle': 'Asignación y Permisos de Servidores',
+    'users.create': 'Crear Usuario',
+    'users.delete': 'Eliminar Usuario',
+    'users.editTitle': 'Editar: {name}',
+    'users.passwordLeaveBlank': 'Dejar en blanco para no cambiar...',
+    'users.newPassword': 'Nueva Contraseña',
+    'users.noServers': 'No hay servidores registrados.',
+    'users.deleteConfirm': '¿Estás seguro de que deseas eliminar al usuario "{name}"?',
+    'users.deleteError': 'Error al eliminar usuario',
+    'users.processError': 'Error al procesar usuario',
+    'roles.admin': 'Administrador',
+    'roles.user': 'Usuario Regular',
+    'perms.access': 'Habilitar Acceso',
+    'perms.console': 'Consola',
+    'perms.fileRead': 'Ver Archivos',
+    'perms.fileWrite': 'Editar Archivos',
+    'perms.fileDelete': 'Borrar Archivos',
+
+    'updateAll.confirm': '¿Estás seguro de que deseas forzar la actualización de todos los agentes conectados? Se descargará el último script y se reiniciarán.',
+    'updateAll.updating': 'Actualizando...',
+    'updateAll.done': 'Orden de actualización enviada con éxito a {count} agentes.',
+    'updateAll.error': 'Error al actualizar agentes: ',
+
+    'server.deleteConfirm': '¿Estás seguro de que deseas eliminar permanentemente el servidor "{name}"? Se revocará el acceso y se desconectará el celular de inmediato.',
+    'server.deleteError': 'Error al eliminar servidor',
+
+    'apikeys.sectionTitle': 'API Keys',
+    'apikeys.empty': 'No hay API keys generadas.',
+    'apikeys.generate': 'Generar API Key',
+    'apikeys.newTitle': 'Nueva API Key',
+    'apikeys.name': 'Nombre',
+    'apikeys.duration': 'Duracion',
+    'apikeys.namePlaceholder': 'ej: opencode-agent',
+    'apikeys.keyNameError': 'Ponele un nombre a la key.',
+    'apikeys.hour1': '1 hora',
+    'apikeys.day1': '1 dia',
+    'apikeys.days7': '7 dias',
+    'apikeys.days30': '30 dias',
+    'apikeys.days90': '90 dias',
+    'apikeys.never': 'Sin vencimiento',
+    'apikeys.generateBtn': 'Generar',
+    'apikeys.titleWithName': 'API Key: {name}',
+    'apikeys.noKeyValue': 'Esta key se creó antes de que el panel guardara el valor completo. Solo queda el prefijo <code style="color:var(--text-main);">{prefix}</code>, así que no se puede volver a mostrar.',
+    'apikeys.noKeyHint': 'Si la necesitás, revocala con el tacho de basura y generá una nueva.',
+    'apikeys.usage': 'Usala como <code>Authorization: Bearer &lt;key&gt;</code>.',
+    'apikeys.copy': 'Copiar',
+    'apikeys.copied': 'Copiada',
+    'apikeys.copyError': 'Error',
+    'apikeys.expiredOn': 'Vencida el {date}',
+    'apikeys.expiresOn': 'Vence el {date}',
+    'apikeys.createdOn': 'Creada el {date}',
+    'apikeys.copyFailedTitle': 'No se pudo copiar',
+    'apikeys.copyFailedMsg': 'El navegador bloqueó el portapapeles. Abrí el ojo para ver la key y copiala a mano.',
+    'apikeys.revokeTitle': 'Revocar API Key',
+    'apikeys.revokeConfirm': '¿Seguro que querés revocar <strong style="color:var(--text-main);">{name}</strong>?',
+    'apikeys.revokeHint': 'Los agentes que la estén usando pierden el acceso al instante. No se puede deshacer.',
+    'apikeys.revoke': 'Revocar',
+    'apikeys.revokeFailedTitle': 'No se pudo revocar',
+    'apikeys.unknownError': 'Error desconocido del panel.',
+    'apikeys.connectionErrorTitle': 'Error de conexion',
+    'apikeys.connectionErrorMsg': 'No se pudo hablar con el panel.',
+    'apikeys.connectionErrorRetry': 'No se pudo hablar con el panel. Revisá la conexión y probá de nuevo.',
+    'apikeys.generateFailedTitle': 'No se pudo generar',
+    'apikeys.thisKey': 'esta key',
+
+    'appearance.title': 'Configuración estética',
+    'appearance.theme': 'Tema',
+    'appearance.dark': 'Oscuro',
+    'appearance.light': 'Claro',
+    'appearance.serversView': 'Vista de servidores',
+    'appearance.cards': 'Tarjetas',
+    'appearance.list': 'Lista',
+    'appearance.language': 'Idioma',
+    'appearance.note': 'Tus preferencias se guardan en tu usuario y se aplican en cualquier dispositivo donde inicies sesión.',
+    'appearance.serverError': 'Se aplicó en este dispositivo, pero no se pudo guardar en tu usuario.'
+  },
+  en: {
+    'app.title': 'Termux Hub - Control Panel',
+    'common.user': 'Username',
+    'common.password': 'Password',
+    'common.cancel': 'Cancel',
+    'common.save': 'Save',
+    'common.saveChanges': 'Save Changes',
+    'common.close': 'Close',
+    'common.done': 'Done',
+    'common.delete': 'Delete',
+    'common.online': 'Online',
+    'common.offline': 'Offline',
+    'common.disconnected': 'Disconnected',
+    'common.loading': 'Loading...',
+    'common.saving': 'Saving...',
+    'common.saved': 'Saved',
+    'common.name': 'Name',
+    'common.connectionError': 'Could not connect to the server',
+
+    'login.subtitle': 'Sign in to manage your servers locally',
+    'login.userPlaceholder': 'Enter your username...',
+    'login.passPlaceholder': 'Enter your password...',
+    'login.submit': 'Sign In',
+    'login.invalid': 'Incorrect username or password',
+    'login.required': 'Username and password are required',
+    'login.tooMany': 'Too many attempts. Please wait a few minutes.',
+    'login.connectionError': 'Could not connect to the server',
+
+    'nav.consolas': 'CONSOLES',
+    'nav.services': 'Services',
+    'nav.servers': 'SERVERS',
+    'nav.newServer': 'New Server',
+    'nav.appearance': 'Appearance',
+    'nav.users': 'Users',
+    'nav.updateAgents': 'Update Agents',
+    'nav.logout': 'Log Out',
+
+    'dashboard.title': 'General Dashboard',
+    'dashboard.welcomeTitle': 'Welcome to the Management Panel',
+    'dashboard.welcomeSubtitle': 'Manage all your Termux-based servers from one centralized place.',
+    'dashboard.empty': 'You have no servers registered yet.',
+    'dashboard.emptyHint': 'Press "New Server" in the bottom menu to add one.',
+    'dashboard.added': 'Added:',
+
+    'topbar.buttons': 'Buttons',
+    'topbar.agentConfig': 'Agent Config',
+
+    'tabs.console': 'Console',
+    'tabs.files': 'Files',
+    'tabs.metrics': 'Resources',
+
+    'console.tip': 'Ctrl/Alt apply to the next key. Useful buttons when using your phone.',
+    'console.agentOffline': 'The server is offline. Run the agent on your Termux to open the console.',
+    'console.disconnected': '[Agent disconnected from the local network]',
+
+    'files.newFile': 'New File',
+    'files.newFolder': 'New Folder',
+    'files.upload': 'Upload File',
+    'files.name': 'Name',
+    'files.size': 'Size',
+    'files.modified': 'Modified',
+    'files.actions': 'Actions',
+    'files.loading': 'Loading files...',
+    'files.loadError': 'Error loading directory:',
+    'files.empty': 'Empty directory.',
+    'files.download': 'Download',
+    'files.edit': 'Edit',
+    'files.delete': 'Delete',
+    'files.newFolderPrompt': 'New folder name:',
+    'files.mkdirError': 'Error creating folder: ',
+    'files.newFilePrompt': 'New file name (e.g. script.sh):',
+    'files.createError': 'Error creating file: ',
+    'files.deleteConfirm': 'Are you sure you want to delete {type} "{name}"?',
+    'files.deleteConfirmFolder': 'the folder',
+    'files.deleteConfirmFile': 'the file',
+    'files.deleteError': 'Error deleting: ',
+    'files.uploading': 'Uploading {progress}%',
+    'files.uploadError': 'Error uploading file: ',
+    'files.uploadNetworkError': 'Network error while uploading file',
+    'files.downloadError': 'Error starting download: ',
+
+    'editor.title': 'Edit File',
+    'editor.loading': 'Loading content...',
+    'editor.editTitle': 'Edit: {name}',
+    'editor.readError': 'Error reading file: ',
+    'editor.saveError': 'Error saving file: ',
+
+    'metrics.cpu': 'CPU Usage',
+    'metrics.ram': 'Memory (RAM)',
+    'metrics.disk': 'Storage',
+    'metrics.info': 'Information',
+    'metrics.ip': 'Phone IP:',
+    'metrics.battery': 'Battery:',
+    'metrics.temperature': 'Temperature:',
+    'metrics.uptime': 'Uptime:',
+    'metrics.agentVersion': 'Agent Version:',
+    'metrics.chartTitle': 'Resource History',
+
+    'stats.cpu': 'CPU',
+    'stats.ram': 'RAM',
+    'stats.temp': 'Temp',
+    'stats.disk': 'Disk',
+
+    'gs.title': 'Services',
+    'gs.subtitle': 'Consoles and control of active services',
+    'gs.configure': 'Configure',
+    'gs.refresh': 'Refresh',
+    'gs.selectServer': '[Select a server above...]',
+    'gs.commandPlaceholder': 'Command (e.g. /say Hello)...',
+    'gs.send': 'Send',
+    'gs.modalTitle': 'Configure Game Server',
+    'gs.detectTitle': 'DETECT ACTIVE SERVICES',
+    'gs.search': 'Search',
+    'gs.detectHint': 'Pick a device and tap "Search" to see its tmux sessions.',
+    'gs.directory': 'Directory',
+    'gs.startCmd': 'Start Cmd',
+    'gs.stopCmd': 'Stop Cmd',
+    'gs.start': 'Start',
+    'gs.stop': 'Stop',
+    'gs.restart': 'Restart',
+    'gs.online': 'ONLINE',
+    'gs.offline': 'OFFLINE',
+    'gs.memoryTitle': 'RAM usage',
+    'gs.deleteTitle': 'Delete server',
+    'gs.deleteConfirm': 'Are you sure you want to delete the server "{name}"?',
+    'gs.deleteError': 'Could not delete',
+    'gs.deleteFailed': 'Error deleting: ',
+    'gs.stopConfirm': 'Are you sure you want to stop the server {name}?',
+    'gs.commandError': 'Error sending command: ',
+    'gs.actionError': 'Error running action: ',
+    'gs.saveError': 'Error saving configuration: ',
+    'gs.noAgents': 'There are no registered devices.',
+    'gs.searching': 'Searching sessions...',
+    'gs.noSessions': 'There are no active tmux sessions on that device.',
+    'gs.alreadyAdded': 'ALREADY ADDED',
+    'gs.add': 'Add',
+    'gs.addError': 'Error adding: ',
+    'gs.searchError': 'Could not search',
+    'gs.saveFailed': 'Could not save',
+
+    'addServer.title': 'Register New Termux Server',
+    'addServer.nameLabel': 'Server Name',
+    'addServer.namePlaceholder': 'e.g. Minecraft Phone',
+    'addServer.generate': 'Generate Credentials',
+    'addServer.successTitle': 'Server Registered Successfully!',
+    'addServer.successSteps': 'To connect your phone, follow these steps:',
+    'addServer.step1': 'Copy the agent file to your Termux home folder:',
+    'addServer.step2a': 'Create the configuration file',
+    'addServer.step2b': 'with the following data:',
+    'addServer.step3': 'Run the agent in the background on your Termux:',
+    'addServer.done': 'Done',
+    'addServer.registerError': 'Error registering the server in the panel.',
+
+    'agentConfig.title': 'Agent Configuration',
+    'agentConfig.desc': 'Create a file named <code>config.json</code> in the same directory as your Termux agent with this content:',
+
+    'qb.title': 'Configure Quick Buttons',
+    'qb.help': 'Create buttons to run frequent commands. Add <code>\\n</code> at the end to simulate Enter.',
+    'qb.add': 'Add Button',
+    'qb.labelPlaceholder': 'Name (e.g. Start)',
+    'qb.cmdPlaceholder': 'Command (e.g. ./start.sh\\n)',
+    'qb.colorGray': 'Gray',
+    'qb.colorGreen': 'Green',
+    'qb.colorRed': 'Red',
+    'qb.saveError': 'Error saving',
+    'qb.connectionError': 'Connection error',
+
+    'users.title': 'Manage Users',
+    'users.registered': 'Registered Users',
+    'users.user': 'User',
+    'users.role': 'Role',
+    'users.api': 'API',
+    'users.newUser': 'New User',
+    'users.createNew': 'Create New',
+    'users.username': 'Username',
+    'users.namePlaceholder': 'e.g. fido',
+    'users.passwordPlaceholder': 'Password...',
+    'users.roleLabel': 'Role',
+    'users.permissionsTitle': 'Server Assignment and Permissions',
+    'users.create': 'Create User',
+    'users.delete': 'Delete User',
+    'users.editTitle': 'Edit: {name}',
+    'users.passwordLeaveBlank': 'Leave blank to keep current...',
+    'users.newPassword': 'New Password',
+    'users.noServers': 'There are no registered servers.',
+    'users.deleteConfirm': 'Are you sure you want to delete the user "{name}"?',
+    'users.deleteError': 'Error deleting user',
+    'users.processError': 'Error processing user',
+    'roles.admin': 'Administrator',
+    'roles.user': 'Regular User',
+    'perms.access': 'Enable Access',
+    'perms.console': 'Console',
+    'perms.fileRead': 'View Files',
+    'perms.fileWrite': 'Edit Files',
+    'perms.fileDelete': 'Delete Files',
+
+    'updateAll.confirm': 'Are you sure you want to force an update of all connected agents? The latest script will be downloaded and they will restart.',
+    'updateAll.updating': 'Updating...',
+    'updateAll.done': 'Update order successfully sent to {count} agents.',
+    'updateAll.error': 'Error updating agents: ',
+
+    'server.deleteConfirm': 'Are you sure you want to permanently delete the server "{name}"? Access will be revoked and the phone will be disconnected immediately.',
+    'server.deleteError': 'Error deleting server',
+
+    'apikeys.sectionTitle': 'API Keys',
+    'apikeys.empty': 'No API keys generated.',
+    'apikeys.generate': 'Generate API Key',
+    'apikeys.newTitle': 'New API Key',
+    'apikeys.name': 'Name',
+    'apikeys.duration': 'Duration',
+    'apikeys.namePlaceholder': 'e.g. opencode-agent',
+    'apikeys.keyNameError': 'Give the key a name.',
+    'apikeys.hour1': '1 hour',
+    'apikeys.day1': '1 day',
+    'apikeys.days7': '7 days',
+    'apikeys.days30': '30 days',
+    'apikeys.days90': '90 days',
+    'apikeys.never': 'Never expires',
+    'apikeys.generateBtn': 'Generate',
+    'apikeys.titleWithName': 'API Key: {name}',
+    'apikeys.noKeyValue': 'This key was created before the panel stored the full value. Only the prefix <code style="color:var(--text-main);">{prefix}</code> remains, so it cannot be shown again.',
+    'apikeys.noKeyHint': 'If you need it, revoke it with the trash icon and generate a new one.',
+    'apikeys.usage': 'Use it as <code>Authorization: Bearer &lt;key&gt;</code>.',
+    'apikeys.copy': 'Copy',
+    'apikeys.copied': 'Copied',
+    'apikeys.copyError': 'Error',
+    'apikeys.expiredOn': 'Expired on {date}',
+    'apikeys.expiresOn': 'Expires on {date}',
+    'apikeys.createdOn': 'Created on {date}',
+    'apikeys.copyFailedTitle': 'Could not copy',
+    'apikeys.copyFailedMsg': 'The browser blocked the clipboard. Click the eye to view the key and copy it manually.',
+    'apikeys.revokeTitle': 'Revoke API Key',
+    'apikeys.revokeConfirm': 'Are you sure you want to revoke <strong style="color:var(--text-main);">{name}</strong>?',
+    'apikeys.revokeHint': 'Agents using it lose access immediately. This cannot be undone.',
+    'apikeys.revoke': 'Revoke',
+    'apikeys.revokeFailedTitle': 'Could not revoke',
+    'apikeys.unknownError': 'Unknown panel error.',
+    'apikeys.connectionErrorTitle': 'Connection error',
+    'apikeys.connectionErrorMsg': 'Could not reach the panel.',
+    'apikeys.connectionErrorRetry': 'Could not reach the panel. Check your connection and try again.',
+    'apikeys.generateFailedTitle': 'Could not generate',
+    'apikeys.thisKey': 'this key',
+
+    'appearance.title': 'Appearance Settings',
+    'appearance.theme': 'Theme',
+    'appearance.dark': 'Dark',
+    'appearance.light': 'Light',
+    'appearance.serversView': 'Servers view',
+    'appearance.cards': 'Cards',
+    'appearance.list': 'List',
+    'appearance.language': 'Language',
+    'appearance.note': 'Your preferences are saved to your user and applied on any device where you sign in.',
+    'appearance.serverError': 'Applied on this device, but it could not be saved to your user.'
+  }
+};
+
+function t(key, vars) {
+  const lang = userPreferences.language === 'en' ? 'en' : 'es';
+  let str = I18N[lang] && I18N[lang][key];
+  if (str === undefined) str = I18N.es[key];
+  if (str === undefined) str = key;
+  if (vars && typeof str === 'string') {
+    str = str.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : m));
+  }
+  return str;
+}
+window.t = t;
+
+function normalizePreferences(prefs) {
+  const p = (prefs && typeof prefs === 'object') ? prefs : {};
+  return {
+    theme: p.theme === 'light' ? 'light' : 'dark',
+    serversView: p.serversView === 'list' ? 'list' : 'cards',
+    language: p.language === 'en' ? 'en' : 'es'
+  };
+}
+
+function readStoredPreferences() {
+  try {
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PREFERENCES };
+    return normalizePreferences(JSON.parse(raw));
+  } catch (e) {
+    return { ...DEFAULT_PREFERENCES };
+  }
+}
+
+function syncAppearanceControls() {
+  document.querySelectorAll('.pref-option[data-pref]').forEach(btn => {
+    const pref = btn.getAttribute('data-pref');
+    const value = btn.getAttribute('data-value');
+    const active = userPreferences[pref] === value;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+function updateDynamicLanguage() {
+  if (!appContainer || appContainer.classList.contains('hidden')) return;
+  renderServerList();
+  renderDashboardGrid();
+
+  const gsView = document.getElementById('view-game-servers');
+  const inGameServers = gsView && !gsView.classList.contains('hidden');
+  if (inGameServers) {
+    currentServerTitle.textContent = t('gs.title');
+  } else if (selectedServerId) {
+    const srv = servers.find(s => s.id === selectedServerId);
+    if (srv) currentServerTitle.textContent = srv.name;
+    const badgeText = serverStatusBadge && serverStatusBadge.querySelector('.status-text');
+    if (badgeText && !serverStatusBadge.classList.contains('hidden')) {
+      badgeText.textContent = serverStatusBadge.classList.contains('online') ? t('common.online') : t('common.offline');
+    }
+  } else {
+    currentServerTitle.textContent = t('dashboard.title');
+  }
+}
+
+function applyTranslations() {
+  const lang = userPreferences.language === 'en' ? 'en' : 'es';
+  document.documentElement.lang = lang;
+  document.title = t('app.title');
+
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (key) el.textContent = t(key);
+  });
+  document.querySelectorAll('[data-i18n-html]').forEach(el => {
+    const key = el.getAttribute('data-i18n-html');
+    if (key) el.innerHTML = t(key);
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    const key = el.getAttribute('data-i18n-placeholder');
+    if (key) el.setAttribute('placeholder', t(key));
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => {
+    const key = el.getAttribute('data-i18n-title');
+    if (key) el.setAttribute('title', t(key));
+  });
+
+  updateDynamicLanguage();
+  if (typeof window.refreshGameServersLanguage === 'function') {
+    window.refreshGameServersLanguage();
+  }
+}
+
+function applyPreferences(prefs) {
+  userPreferences = normalizePreferences(prefs);
+  const root = document.documentElement;
+  root.setAttribute('data-theme', userPreferences.theme);
+  root.setAttribute('data-servers-view', userPreferences.serversView);
+  root.setAttribute('lang', userPreferences.language);
+  try {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(userPreferences));
+  } catch (e) { /* sin almacenamiento disponible */ }
+
+  syncAppearanceControls();
+  applyTranslations();
+
+  if (chartInstance && currentTab === 'metrics') {
+    initChart();
+  }
+}
+
+async function syncPreferencesFromServer() {
+  if (!localStorage.getItem('token')) return;
+  try {
+    const res = await apiFetch('/api/me/preferences');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.preferences) applyPreferences(data.preferences);
+  } catch (err) {
+    console.warn('No se pudieron cargar las preferencias:', err);
+  }
+}
+
+async function savePreferences(patch) {
+  const next = normalizePreferences({ ...userPreferences, ...patch });
+  applyPreferences(next);
+
+  const statusEl = document.getElementById('appearance-status');
+  if (!localStorage.getItem('token')) return;
+  try {
+    const res = await apiFetch('/api/me/preferences', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(next)
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (data && data.preferences) applyPreferences(data.preferences);
+    if (statusEl) {
+      statusEl.textContent = t('common.saved');
+      statusEl.className = 'pref-status ok';
+    }
+  } catch (err) {
+    console.error('Error al guardar preferencias:', err);
+    if (statusEl) {
+      statusEl.textContent = t('appearance.serverError');
+      statusEl.className = 'pref-status error';
+    }
+  }
+}
+
+function openAppearanceModal() {
+  const modal = document.getElementById('modal-appearance');
+  if (!modal) return;
+  syncAppearanceControls();
+  const statusEl = document.getElementById('appearance-status');
+  if (statusEl) {
+    statusEl.textContent = '';
+    statusEl.className = 'pref-status';
+  }
+  modal.classList.remove('hidden');
+}
+
+function closeAppearanceModal() {
+  const modal = document.getElementById('modal-appearance');
+  if (modal) modal.classList.add('hidden');
+}
+
+(function initAppearanceModalEvents() {
+  const modal = document.getElementById('modal-appearance');
+  if (!modal) return;
+  const btnOpen = document.getElementById('btn-appearance');
+  const btnClose = document.getElementById('btn-close-appearance');
+  const btnDone = document.getElementById('btn-appearance-done');
+  if (btnOpen) btnOpen.addEventListener('click', openAppearanceModal);
+  if (btnClose) btnClose.addEventListener('click', closeAppearanceModal);
+  if (btnDone) btnDone.addEventListener('click', closeAppearanceModal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) { closeAppearanceModal(); return; }
+    const opt = e.target.closest('.pref-option[data-pref]');
+    if (!opt) return;
+    const pref = opt.getAttribute('data-pref');
+    const value = opt.getAttribute('data-value');
+    if (!pref || !value || userPreferences[pref] === value) return;
+    savePreferences({ [pref]: value });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeAppearanceModal();
+  });
+})();
+
+// Aplicar preferencias locales (cache) apenas arranca la app
+applyPreferences(readStoredPreferences());
+
 // Check Login Session
 const sessionToken = localStorage.getItem('token');
 if (sessionToken) {
@@ -151,13 +860,20 @@ loginForm.addEventListener('submit', async (e) => {
       localStorage.setItem('token', data.token);
       localStorage.setItem('username', data.username);
       localStorage.setItem('role', data.role);
+      if (data.preferences) applyPreferences(data.preferences);
       loginPassword.value = '';
       showApp();
     } else {
-      showLoginError(data.message || 'Usuario o contraseña incorrectos');
+      let errMsg = data.message || t('login.invalid');
+      if (userPreferences.language === 'en') {
+        if (/Demasiados intentos/.test(errMsg)) errMsg = t('login.tooMany');
+        else if (res.status === 400) errMsg = t('login.required');
+        else if (res.status === 401 || /incorrectos/.test(errMsg)) errMsg = t('login.invalid');
+      }
+      showLoginError(errMsg);
     }
   } catch (err) {
-    showLoginError('Error al conectar con el servidor');
+    showLoginError(t('login.connectionError'));
   }
 });
 
@@ -179,6 +895,7 @@ function showApp() {
   applyRoleRestrictions();
   initWebSocket();
   loadServers();
+  syncPreferencesFromServer();
 }
 
 function applyRoleRestrictions() {
@@ -312,7 +1029,7 @@ function renderServerList() {
   // Dashboard item
   const dashBtn = document.createElement('button');
   dashBtn.className = `server-item ${!selectedServerId ? 'active' : ''}`;
-  dashBtn.innerHTML = `<i class="fa-solid fa-gauge"></i> <span>Dashboard General</span>`;
+  dashBtn.innerHTML = `<i class="fa-solid fa-gauge"></i> <span>${t('dashboard.title')}</span>`;
   dashBtn.onclick = () => showDashboardView();
   serverList.appendChild(dashBtn);
 
@@ -333,8 +1050,8 @@ function renderDashboardGrid() {
     dashboardGrid.innerHTML = `
       <div style="grid-column: 1/-1; text-align: center; padding: 40px; color: var(--text-muted);">
         <i class="fa-solid fa-server" style="font-size: 3rem; margin-bottom: 15px; display: block;"></i>
-        <p>No tienes ningún servidor registrado.</p>
-        <p style="font-size: 0.85rem; margin-top: 5px;">Presiona "Nuevo Servidor" en el menú inferior para agregar uno.</p>
+        <p>${t('dashboard.empty')}</p>
+        <p style="font-size: 0.85rem; margin-top: 5px;">${t('dashboard.emptyHint')}</p>
       </div>
     `;
     return;
@@ -353,28 +1070,28 @@ function renderDashboardGrid() {
       <div class="card-header">
         <span class="card-title">${srv.name}</span>
         <span class="status-badge ${srv.online ? 'online' : 'offline'}">
-          <span class="status-dot"></span> ${srv.online ? 'Online' : 'Offline'}
+          <span class="status-dot"></span> ${srv.online ? t('common.online') : t('common.offline')}
         </span>
       </div>
       <div class="card-meta">
         <div>ID: <code>${srv.id}</code></div>
-        <div>Agregado: ${new Date(srv.addedAt).toLocaleDateString()}</div>
+        <div>${t('dashboard.added')} ${new Date(srv.addedAt).toLocaleDateString()}</div>
       </div>
       <div class="card-stats">
         <div class="card-stat-item">
-          <span>CPU</span>
+          <span>${t('stats.cpu')}</span>
           <strong>${cpuVal}</strong>
         </div>
         <div class="card-stat-item">
-          <span>RAM</span>
+          <span>${t('stats.ram')}</span>
           <strong>${ramVal}</strong>
         </div>
         <div class="card-stat-item">
-          <span>Temp</span>
+          <span>${t('stats.temp')}</span>
           <strong>${tempVal}</strong>
         </div>
         <div class="card-stat-item">
-          <span>Disco</span>
+          <span>${t('stats.disk')}</span>
           <strong>${diskVal}</strong>
         </div>
       </div>
@@ -389,7 +1106,7 @@ function showDashboardView() {
   if (typeof hideGameServersView === 'function') hideGameServersView();
   
   selectedServerId = null;
-  currentServerTitle.textContent = "Dashboard General";
+  currentServerTitle.textContent = t('dashboard.title');
   serverStatusBadge.classList.add('hidden');
   btnServerConfig.classList.add('hidden');
   btnDeleteServer.classList.add('hidden');
@@ -540,7 +1257,7 @@ function updateServerOnlineStatus(agentId, online) {
   if (selectedServerId === agentId) {
     serverStatusBadge.className = `status-badge ${online ? 'online' : 'offline'}`;
     const textNode = serverStatusBadge.querySelector('.status-text');
-    if (textNode) textNode.textContent = online ? 'Online' : 'Offline';
+    if (textNode) textNode.textContent = online ? t('common.online') : t('common.offline');
 
     if (online) {
       // Re-enable console PTY init
@@ -551,7 +1268,7 @@ function updateServerOnlineStatus(agentId, online) {
       }
     } else {
       if (activeTerminal) {
-        activeTerminal.write('\r\n\x1b[31m[Agente desconectado de la red local]\x1b[0m\r\n');
+        activeTerminal.write(`\r\n\x1b[31m${t('console.disconnected')}\x1b[0m\r\n`);
       }
       clearStatsView();
     }
@@ -688,7 +1405,7 @@ function initTerminal() {
 
   const srv = servers.find(s => s.id === selectedServerId);
   if (!srv || !srv.online) {
-    container.innerHTML = `<div style="padding: 20px; color: var(--accent-rose); text-align: center;">El servidor está desconectado. Ejecuta el agente en tu Termux para abrir la consola.</div>`;
+    container.innerHTML = `<div style="padding: 20px; color: var(--accent-rose); text-align: center;">${t('console.agentOffline')}</div>`;
     return;
   }
 
@@ -791,6 +1508,11 @@ function initChart() {
   chartCpuData = [];
   chartRamData = [];
 
+  const isLightTheme = userPreferences.theme === 'light';
+  const chartGridColor = isLightTheme ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.04)';
+  const chartTickColor = isLightTheme ? '#475569' : '#64748b';
+  const chartLegendColor = isLightTheme ? '#0f172a' : '#f1f5f9';
+
   const ctx = canvas.getContext('2d');
   chartInstance = new Chart(ctx, {
     type: 'line',
@@ -826,17 +1548,17 @@ function initChart() {
         y: {
           min: 0,
           max: 100,
-          grid: { color: 'rgba(255, 255, 255, 0.04)' },
-          ticks: { color: '#64748b', font: { family: 'Outfit' } }
+          grid: { color: chartGridColor },
+          ticks: { color: chartTickColor, font: { family: 'Outfit' } }
         },
         x: {
-          grid: { color: 'rgba(255, 255, 255, 0.04)' },
-          ticks: { color: '#64748b', font: { family: 'Outfit' } }
+          grid: { color: chartGridColor },
+          ticks: { color: chartTickColor, font: { family: 'Outfit' } }
         }
       },
       plugins: {
         legend: {
-          labels: { color: '#f1f5f9', font: { family: 'Outfit', size: 12 } }
+          labels: { color: chartLegendColor, font: { family: 'Outfit', size: 12 } }
         }
       }
     }
@@ -890,13 +1612,13 @@ async function loadDirectory(path) {
   currentPath = path;
   renderBreadcrumbs(path);
   
-  filesList.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 20px; color: var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Cargando archivos...</td></tr>`;
+  filesList.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 20px; color: var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> ${t('files.loading')}</td></tr>`;
 
   try {
     const res = await sendFileOp('list', path);
     renderFilesTable(res.files);
   } catch (err) {
-    filesList.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 20px; color: var(--accent-rose);"><i class="fa-solid fa-circle-exclamation"></i> Error al cargar directorio: ${err.message}</td></tr>`;
+    filesList.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 20px; color: var(--accent-rose);"><i class="fa-solid fa-circle-exclamation"></i> ${t('files.loadError')} ${err.message}</td></tr>`;
   }
 }
 
@@ -941,7 +1663,7 @@ function renderFilesTable(files) {
   filesList.innerHTML = '';
   
   if (files.length === 0) {
-    filesList.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 30px; color: var(--text-muted);">Directorio vacío.</td></tr>`;
+    filesList.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 30px; color: var(--text-muted);">${t('files.empty')}</td></tr>`;
     return;
   }
 
@@ -988,16 +1710,16 @@ function renderFilesTable(files) {
     let actionsHtml = '';
     if (!file.is_dir) {
       actionsHtml += `
-        <button class="btn-icon" title="Descargar" onclick="downloadFile('${currentPath}/${file.name}')">
+        <button class="btn-icon" title="${t('files.download')}" onclick="downloadFile('${currentPath}/${file.name}')">
           <i class="fa-solid fa-download"></i>
         </button>
-        <button class="btn-icon" title="Editar" onclick="openFileInEditor('${currentPath}/${file.name}')">
+        <button class="btn-icon" title="${t('files.edit')}" onclick="openFileInEditor('${currentPath}/${file.name}')">
           <i class="fa-solid fa-edit"></i>
         </button>
       `;
     }
     actionsHtml += `
-      <button class="btn-icon btn-icon-danger" title="Eliminar" onclick="deleteFileOrFolder('${currentPath}/${file.name}', ${file.is_dir})">
+      <button class="btn-icon btn-icon-danger" title="${t('files.delete')}" onclick="deleteFileOrFolder('${currentPath}/${file.name}', ${file.is_dir})">
         <i class="fa-solid fa-trash-can"></i>
       </button>
     `;
@@ -1017,7 +1739,7 @@ async function downloadFile(path) {
     const downloadUrl = `/api/servers/${selectedServerId}/download?path=${encodeURIComponent(path)}&token=${encodeURIComponent(token)}`;
     window.open(downloadUrl, '_blank');
   } catch (err) {
-    alert('Error al iniciar la descarga: ' + err.message);
+    alert(t('files.downloadError') + err.message);
   }
 }
 
@@ -1025,15 +1747,15 @@ async function downloadFile(path) {
 let editorCurrentFilePath = null;
 async function openFileInEditor(path) {
   editorCurrentFilePath = path;
-  editorTitle.textContent = `Editar: ${path.split('/').pop()}`;
-  editorTextarea.value = 'Cargando contenido...';
+  editorTitle.textContent = t('editor.editTitle', { name: path.split('/').pop() });
+  editorTextarea.value = t('editor.loading');
   modalEditor.classList.remove('hidden');
 
   try {
     const res = await sendFileOp('read_text', path);
     editorTextarea.value = res.content;
   } catch (err) {
-    editorTextarea.value = `Error al leer archivo: ${err.message}`;
+    editorTextarea.value = `${t('editor.readError')}${err.message}`;
   }
 }
 
@@ -1041,17 +1763,17 @@ btnEditorSave.onclick = async () => {
   if (!editorCurrentFilePath) return;
   const content = editorTextarea.value;
   btnEditorSave.disabled = true;
-  btnEditorSave.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Guardando...`;
+  btnEditorSave.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('common.saving')}`;
 
   try {
     await sendFileOp('write_text', editorCurrentFilePath, { content });
     modalEditor.classList.add('hidden');
     loadDirectory(currentPath);
   } catch (err) {
-    alert('Error al guardar el archivo: ' + err.message);
+    alert(t('editor.saveError') + err.message);
   } finally {
     btnEditorSave.disabled = false;
-    btnEditorSave.innerHTML = `<i class="fa-solid fa-save"></i> Guardar Cambios`;
+    btnEditorSave.innerHTML = `<i class="fa-solid fa-save"></i> ${t('common.saveChanges')}`;
   }
 };
 
@@ -1062,19 +1784,19 @@ btnEditorCancel.onclick = btnCloseEditor.onclick = () => {
 
 // Create Folder
 btnNewFolder.onclick = async () => {
-  const name = prompt('Nombre de la nueva carpeta:');
+  const name = prompt(t('files.newFolderPrompt'));
   if (!name) return;
   try {
     await sendFileOp('mkdir', `${currentPath}/${name}`);
     loadDirectory(currentPath);
   } catch (err) {
-    alert('Error al crear carpeta: ' + err.message);
+    alert(t('files.mkdirError') + err.message);
   }
 };
 
 // Create File
 btnNewFile.onclick = async () => {
-  const name = prompt('Nombre del nuevo archivo (ej. script.sh):');
+  const name = prompt(t('files.newFilePrompt'));
   if (!name) return;
   try {
     await sendFileOp('write_text', `${currentPath}/${name}`, { content: '' });
@@ -1082,20 +1804,23 @@ btnNewFile.onclick = async () => {
     // Open in editor immediately
     openFileInEditor(`${currentPath}/${name}`);
   } catch (err) {
-    alert('Error al crear archivo: ' + err.message);
+    alert(t('files.createError') + err.message);
   }
 };
 
 // Delete File / Folder
 async function deleteFileOrFolder(path, isDir) {
-  const confirmMsg = `¿Estás seguro de que deseas eliminar ${isDir ? 'la carpeta' : 'el archivo'} "${path.split('/').pop()}"?`;
+  const confirmMsg = t('files.deleteConfirm', {
+    type: isDir ? t('files.deleteConfirmFolder') : t('files.deleteConfirmFile'),
+    name: path.split('/').pop()
+  });
   if (!confirm(confirmMsg)) return;
 
   try {
     await sendFileOp('delete', path);
     loadDirectory(currentPath);
   } catch (err) {
-    alert('Error al eliminar: ' + err.message);
+    alert(t('files.deleteError') + err.message);
   }
 }
 
@@ -1109,7 +1834,7 @@ fileUploader.onchange = async () => {
   
   const originalLabel = btnUploadFile.innerHTML;
   btnUploadFile.disabled = true;
-  btnUploadFile.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Subiendo 0%`;
+  btnUploadFile.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('files.uploading', { progress: 0 })}`;
 
   const token = localStorage.getItem('token') || '';
   
@@ -1120,7 +1845,7 @@ fileUploader.onchange = async () => {
   xhr.upload.onprogress = (e) => {
     if (e.lengthComputable) {
       const progress = ((e.loaded / e.total) * 100).toFixed(0);
-      btnUploadFile.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Subiendo ${progress}%`;
+      btnUploadFile.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('files.uploading', { progress })}`;
     }
   };
   
@@ -1128,12 +1853,12 @@ fileUploader.onchange = async () => {
     if (xhr.status === 200) {
       loadDirectory(currentPath);
     } else {
-      let errMsg = 'Desconocido';
+      let errMsg = t('apikeys.unknownError');
       try {
         const resObj = JSON.parse(xhr.responseText);
         errMsg = resObj.error || errMsg;
       } catch(e) {}
-      alert('Error al subir archivo: ' + errMsg);
+      alert(t('files.uploadError') + errMsg);
     }
     btnUploadFile.disabled = false;
     btnUploadFile.innerHTML = originalLabel;
@@ -1141,7 +1866,7 @@ fileUploader.onchange = async () => {
   };
   
   xhr.onerror = () => {
-    alert('Error de red al subir archivo');
+    alert(t('files.uploadNetworkError'));
     btnUploadFile.disabled = false;
     btnUploadFile.innerHTML = originalLabel;
     fileUploader.value = '';
@@ -1191,7 +1916,7 @@ formAddServer.onsubmit = async (e) => {
       loadServers();
     }
   } catch (err) {
-    alert('Error al registrar el servidor en el panel.');
+    alert(t('addServer.registerError'));
   }
 };
 
@@ -1231,7 +1956,7 @@ btnDeleteServer.onclick = async () => {
   const srv = servers.find(s => s.id === selectedServerId);
   if (!srv) return;
 
-  const confirmMsg = `¿Estás seguro de que deseas eliminar permanentemente el servidor "${srv.name}"? Se revocará el acceso y se desconectará el celular de inmediato.`;
+  const confirmMsg = t('server.deleteConfirm', { name: srv.name });
   if (!confirm(confirmMsg)) return;
 
   try {
@@ -1242,7 +1967,7 @@ btnDeleteServer.onclick = async () => {
       loadServers();
     }
   } catch (err) {
-    alert('Error al eliminar servidor');
+    alert(t('server.deleteError'));
   }
 };
 
@@ -1301,17 +2026,17 @@ if (btnManageUsers) {
 
 if (btnUpdateAll) {
   btnUpdateAll.onclick = async () => {
-    if (!confirm('¿Estás seguro de que deseas forzar la actualización de todos los agentes conectados? Se descargará el último script y se reiniciarán.')) return;
+    if (!confirm(t('updateAll.confirm'))) return;
     
     const originalText = btnUpdateAll.innerHTML;
     btnUpdateAll.disabled = true;
-    btnUpdateAll.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Actualizando...`;
+    btnUpdateAll.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('updateAll.updating')}`;
     
     try {
       const res = await apiFetch('/api/servers/update-all', { method: 'POST' });
-      alert(`Orden de actualización enviada con éxito a ${res.updatedCount} agentes.`);
+      alert(t('updateAll.done', { count: res.updatedCount }));
     } catch (err) {
-      alert('Error al actualizar agentes: ' + err.message);
+      alert(t('updateAll.error') + err.message);
     } finally {
       btnUpdateAll.disabled = false;
       btnUpdateAll.innerHTML = originalText;
@@ -1345,7 +2070,7 @@ function renderUsersList(users) {
       tr.className = 'active-user-row';
     }
     
-    const roleText = u.role === 'admin' ? 'Administrador' : 'Usuario Regular';
+    const roleText = u.role === 'admin' ? t('roles.admin') : t('roles.user');
     
     tr.innerHTML = `
       <td><strong>${u.username}</strong></td>
@@ -1361,7 +2086,7 @@ function renderUsersList(users) {
 function renderPermissionsList(userPerms = {}) {
   serversPermissionsList.innerHTML = '';
   if (servers.length === 0) {
-    serversPermissionsList.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem; padding: 10px 0;">No hay servidores registrados.</div>';
+    serversPermissionsList.innerHTML = `<div style="color: var(--text-muted); font-size: 0.85rem; padding: 10px 0;">${t('users.noServers')}</div>`;
     return;
   }
 
@@ -1378,25 +2103,25 @@ function renderPermissionsList(userPerms = {}) {
         <span class="server-perm-name"><i class="fa-solid fa-server"></i> ${srv.name}</span>
         <label class="perm-checkbox-label">
           <input type="checkbox" class="server-access-checkbox" data-server-id="${srv.id}" ${isAssigned ? 'checked' : ''}>
-          Habilitar Acceso
+          ${t('perms.access')}
         </label>
       </div>
       <div class="server-perm-checkboxes ${isAssigned ? '' : 'disabled'}">
         <label class="perm-checkbox-label">
           <input type="checkbox" class="sub-perm-checkbox" data-perm="control:console" ${activePerms.includes('control:console') ? 'checked' : ''}>
-          Consola
+          ${t('perms.console')}
         </label>
         <label class="perm-checkbox-label">
           <input type="checkbox" class="sub-perm-checkbox" data-perm="file:read" ${activePerms.includes('file:read') ? 'checked' : ''}>
-          Ver Archivos
+          ${t('perms.fileRead')}
         </label>
         <label class="perm-checkbox-label">
           <input type="checkbox" class="sub-perm-checkbox" data-perm="file:write" ${activePerms.includes('file:write') ? 'checked' : ''}>
-          Editar Archivos
+          ${t('perms.fileWrite')}
         </label>
         <label class="perm-checkbox-label">
           <input type="checkbox" class="sub-perm-checkbox" data-perm="file:delete" ${activePerms.includes('file:delete') ? 'checked' : ''}>
-          Borrar Archivos
+          ${t('perms.fileDelete')}
         </label>
       </div>
     `;
@@ -1512,10 +2237,10 @@ function formatKeyDate(iso) {
 }
 
 function apiKeyStatus(k) {
-  if (!k || !k.expiresAt) return { text: 'Sin vencimiento', color: 'var(--text-muted)' };
-  const t = Date.parse(k.expiresAt);
-  if (!isNaN(t) && t <= Date.now()) return { text: 'Vencida el ' + formatKeyDate(k.expiresAt), color: 'var(--accent-rose)' };
-  return { text: 'Vence el ' + formatKeyDate(k.expiresAt), color: 'var(--accent-emerald)' };
+  if (!k || !k.expiresAt) return { text: t('apikeys.never'), color: 'var(--text-muted)' };
+  const expTime = Date.parse(k.expiresAt);
+  if (!isNaN(expTime) && expTime <= Date.now()) return { text: t('apikeys.expiredOn', { date: formatKeyDate(k.expiresAt) }), color: 'var(--accent-rose)' };
+  return { text: t('apikeys.expiresOn', { date: formatKeyDate(k.expiresAt) }), color: 'var(--accent-emerald)' };
 }
 
 // Pide nombre + duracion. Devuelve { name, expiresInHours } o null si se cancela.
@@ -1523,31 +2248,31 @@ function askApiKeyData() {
   return new Promise((resolve) => {
     const el = getApiKeyModalEl();
     apiKeyModalResolve = resolve;
-    el.querySelector('#apikey-modal-title').textContent = 'Nueva API Key';
+    el.querySelector('#apikey-modal-title').textContent = t('apikeys.newTitle');
     el.querySelector('#apikey-modal-body').innerHTML = `
-      <label style="display:block; font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">Nombre</label>
-      <input type="text" id="apikey-name-input" placeholder="ej: opencode-agent" maxlength="60" autocomplete="off" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border-color); background:var(--bg-primary); color:var(--text-main); margin-bottom:16px;">
-      <label style="display:block; font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">Duracion</label>
+      <label style="display:block; font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">${t('apikeys.name')}</label>
+      <input type="text" id="apikey-name-input" placeholder="${t('apikeys.namePlaceholder')}" maxlength="60" autocomplete="off" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border-color); background:var(--bg-primary); color:var(--text-main); margin-bottom:16px;">
+      <label style="display:block; font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px;">${t('apikeys.duration')}</label>
       <select id="apikey-duration-input" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border-color); background:var(--bg-primary); color:var(--text-main);">
-        <option value="1">1 hora</option>
-        <option value="24">1 dia</option>
-        <option value="168" selected>7 dias</option>
-        <option value="720">30 dias</option>
-        <option value="2160">90 dias</option>
-        <option value="0">Sin vencimiento</option>
+        <option value="1">${t('apikeys.hour1')}</option>
+        <option value="24">${t('apikeys.day1')}</option>
+        <option value="168" selected>${t('apikeys.days7')}</option>
+        <option value="720">${t('apikeys.days30')}</option>
+        <option value="2160">${t('apikeys.days90')}</option>
+        <option value="0">${t('apikeys.never')}</option>
       </select>
       <p id="apikey-modal-error" style="color:var(--accent-rose); font-size:0.8rem; margin-top:12px; display:none;"></p>`;
     const footer = el.querySelector('#apikey-modal-footer');
     footer.innerHTML = `
-      <button class="btn-outline btn-small" type="button" data-act="cancel" style="padding:10px 18px;">Cancelar</button>
-      <button class="btn-primary btn-small" type="button" data-act="create" style="padding:10px 18px;"><i class="fa-solid fa-key"></i> Generar</button>`;
+      <button class="btn-outline btn-small" type="button" data-act="cancel" style="padding:10px 18px;">${t('common.cancel')}</button>
+      <button class="btn-primary btn-small" type="button" data-act="create" style="padding:10px 18px;"><i class="fa-solid fa-key"></i> ${t('apikeys.generateBtn')}</button>`;
     const nameInput = el.querySelector('#apikey-name-input');
     const durInput = el.querySelector('#apikey-duration-input');
     const errEl = el.querySelector('#apikey-modal-error');
     const submit = () => {
       const name = nameInput.value.trim();
       if (!name) {
-        errEl.textContent = 'Ponele un nombre a la key.';
+        errEl.textContent = t('apikeys.keyNameError');
         errEl.style.display = 'block';
         nameInput.focus();
         return;
@@ -1567,28 +2292,26 @@ function showApiKeyDetails(k) {
   return new Promise((resolve) => {
     const el = getApiKeyModalEl();
     apiKeyModalResolve = resolve;
-    el.querySelector('#apikey-modal-title').textContent = k && k.name ? ('API Key: ' + k.name) : 'API Key';
+    el.querySelector('#apikey-modal-title').textContent = k && k.name ? t('apikeys.titleWithName', { name: k.name }) : 'API Key';
     const body = el.querySelector('#apikey-modal-body');
     const status = apiKeyStatus(k);
 
     if (!k || !k.key) {
       body.innerHTML = `
         <p style="font-size:0.88rem; color:var(--text-muted); line-height:1.5;">
-          Esta key se creó antes de que el panel guardara el valor completo. Solo queda el prefijo
-          <code style="color:var(--text-main);">${escapeHtmlText((k && (k.keyPrefix || k.prefix)) || '...')}</code>,
-          así que no se puede volver a mostrar.
+          ${t('apikeys.noKeyValue', { prefix: escapeHtmlText((k && (k.keyPrefix || k.prefix)) || '...') })}
         </p>
         <p style="font-size:0.85rem; color:var(--text-muted); margin-top:10px;">
-          Si la necesitás, revocala con el tacho de basura y generá una nueva.
+          ${t('apikeys.noKeyHint')}
         </p>`;
     } else {
       body.innerHTML = `
         <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
-          Usala como <code>Authorization: Bearer &lt;key&gt;</code>.
+          ${t('apikeys.usage')}
         </p>
         <div style="display:flex; gap:8px; align-items:center;">
           <input type="text" id="apikey-value-input" readonly style="flex:1; min-width:0; padding:10px 12px; border-radius:10px; border:1px solid var(--border-color); background:var(--bg-primary); color:var(--text-main); font-family:monospace; font-size:0.8rem;">
-          <button class="btn-primary btn-small" type="button" id="apikey-value-copy" style="padding:10px 14px; white-space:nowrap;"><i class="fa-solid fa-copy"></i> Copiar</button>
+          <button class="btn-primary btn-small" type="button" id="apikey-value-copy" style="padding:10px 14px; white-space:nowrap;"><i class="fa-solid fa-copy"></i> ${t('apikeys.copy')}</button>
         </div>
         <p style="font-size:0.75rem; color:${status.color}; margin-top:12px;">${escapeHtmlText(status.text)}</p>`;
       body.querySelector('#apikey-value-input').value = k.key;
@@ -1596,14 +2319,14 @@ function showApiKeyDetails(k) {
       copyBtn.onclick = async () => {
         const ok = await copyToClipboard(k.key);
         copyBtn.innerHTML = ok
-          ? '<i class="fa-solid fa-check"></i> Copiada'
-          : '<i class="fa-solid fa-xmark"></i> Error';
-        setTimeout(() => { copyBtn.innerHTML = '<i class="fa-solid fa-copy"></i> Copiar'; }, 1800);
+          ? `<i class="fa-solid fa-check"></i> ${t('apikeys.copied')}`
+          : `<i class="fa-solid fa-xmark"></i> ${t('apikeys.copyError')}`;
+        setTimeout(() => { copyBtn.innerHTML = `<i class="fa-solid fa-copy"></i> ${t('apikeys.copy')}`; }, 1800);
       };
     }
 
     const footer = el.querySelector('#apikey-modal-footer');
-    footer.innerHTML = `<button class="btn-primary btn-small" type="button" style="padding:10px 18px;">Listo</button>`;
+    footer.innerHTML = `<button class="btn-primary btn-small" type="button" style="padding:10px 18px;">${t('common.done')}</button>`;
     footer.querySelector('button').onclick = () => closeApiKeyModal(null);
     el.classList.remove('hidden');
   });
@@ -1617,7 +2340,7 @@ function showApiKeyMessage(title, message) {
     el.querySelector('#apikey-modal-body').innerHTML =
       `<p style="font-size:0.88rem; color:var(--text-muted); line-height:1.5;">${escapeHtmlText(message)}</p>`;
     const footer = el.querySelector('#apikey-modal-footer');
-    footer.innerHTML = `<button class="btn-primary btn-small" type="button" style="padding:10px 18px;">Listo</button>`;
+    footer.innerHTML = `<button class="btn-primary btn-small" type="button" style="padding:10px 18px;">${t('common.done')}</button>`;
     footer.querySelector('button').onclick = () => closeApiKeyModal(null);
     el.classList.remove('hidden');
   });
@@ -1627,18 +2350,18 @@ function confirmApiKeyRevoke(name) {
   return new Promise((resolve) => {
     const el = getApiKeyModalEl();
     apiKeyModalResolve = resolve;
-    el.querySelector('#apikey-modal-title').textContent = 'Revocar API Key';
+    el.querySelector('#apikey-modal-title').textContent = t('apikeys.revokeTitle');
     el.querySelector('#apikey-modal-body').innerHTML = `
       <p style="font-size:0.88rem; color:var(--text-muted); line-height:1.5;">
-        ¿Seguro que querés revocar <strong style="color:var(--text-main);">${escapeHtmlText(name || 'esta key')}</strong>?
+        ${t('apikeys.revokeConfirm', { name: escapeHtmlText(name || t('apikeys.thisKey')) })}
       </p>
       <p style="font-size:0.85rem; color:var(--text-muted); margin-top:10px;">
-        Los agentes que la estén usando pierden el acceso al instante. No se puede deshacer.
+        ${t('apikeys.revokeHint')}
       </p>`;
     const footer = el.querySelector('#apikey-modal-footer');
     footer.innerHTML = `
-      <button class="btn-outline btn-small" type="button" data-act="cancel" style="padding:10px 18px;">Cancelar</button>
-      <button class="btn-danger btn-small" type="button" data-act="ok" style="padding:10px 18px;"><i class="fa-solid fa-trash-can"></i> Revocar</button>`;
+      <button class="btn-outline btn-small" type="button" data-act="cancel" style="padding:10px 18px;">${t('common.cancel')}</button>
+      <button class="btn-danger btn-small" type="button" data-act="ok" style="padding:10px 18px;"><i class="fa-solid fa-trash-can"></i> ${t('apikeys.revoke')}</button>`;
     footer.querySelector('[data-act="cancel"]').onclick = () => closeApiKeyModal(false);
     footer.querySelector('[data-act="ok"]').onclick = () => closeApiKeyModal(true);
     el.classList.remove('hidden');
@@ -1649,13 +2372,13 @@ function renderApiKeys(keys) {
   currentApiKeys = keys || [];
   apikeysList.innerHTML = '';
   if (!keys || keys.length === 0) {
-    apikeysList.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem;">No hay API keys generadas.</div>';
+    apikeysList.innerHTML = `<div style="color: var(--text-muted); font-size: 0.85rem;">${t('apikeys.empty')}</div>`;
     return;
   }
   keys.forEach((k, i) => {
     const div = document.createElement('div');
     div.className = 'server-perm-item';
-    div.style.borderBottom = '1px solid rgba(255,255,255,0.05)';
+    div.style.borderBottom = '1px solid var(--border-color)';
     const status = apiKeyStatus(k);
     div.innerHTML = `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0;">
@@ -1663,12 +2386,12 @@ function renderApiKeys(keys) {
           <div style="font-size:0.85rem; color:var(--text-main);">${escapeHtmlText(k.name)}</div>
           <code style="font-size:0.75rem; color:var(--text-muted); word-break:break-all;">${escapeHtmlText(k.keyPrefix || (k.key ? k.key.substring(0, 12) + '...' : '...'))}</code>
           <div style="font-size:0.7rem; color:var(--text-muted); margin-top:2px;">
-            Creada el ${new Date(k.createdAt).toLocaleDateString()} &middot; <span style="color:${status.color};">${escapeHtmlText(status.text)}</span>
+            ${t('apikeys.createdOn', { date: new Date(k.createdAt).toLocaleDateString() })} &middot; <span style="color:${status.color};">${escapeHtmlText(status.text)}</span>
           </div>
         </div>
         <button class="btn-small btn-outline view-key-btn" data-idx="${i}" title="Ver API Key" style="flex-shrink:0;"><i class="fa-solid fa-eye"></i></button>
-        <button class="btn-small btn-outline copy-key-btn" data-idx="${i}" title="Copiar API Key" style="flex-shrink:0;"><i class="fa-solid fa-copy"></i></button>
-        <button class="btn-small btn-danger revoke-key-btn" data-id="${escapeHtmlText(k.id || '')}" title="Revocar API Key" style="flex-shrink:0;"><i class="fa-solid fa-trash-can"></i></button>
+        <button class="btn-small btn-outline copy-key-btn" data-idx="${i}" title="${t('apikeys.copy')}" style="flex-shrink:0;"><i class="fa-solid fa-copy"></i></button>
+        <button class="btn-small btn-danger revoke-key-btn" data-id="${escapeHtmlText(k.id || '')}" title="${t('apikeys.revoke')}" style="flex-shrink:0;"><i class="fa-solid fa-trash-can"></i></button>
       </div>
     `;
     apikeysList.appendChild(div);
@@ -1698,7 +2421,7 @@ function renderApiKeys(keys) {
         btn.innerHTML = '<i class="fa-solid fa-check"></i>';
         setTimeout(() => { btn.innerHTML = '<i class="fa-solid fa-copy"></i>'; }, 2000);
       } else {
-        showApiKeyMessage('No se pudo copiar', 'El navegador bloqueó el portapapeles. Abrí el ojo para ver la key y copiala a mano.');
+        showApiKeyMessage(t('apikeys.copyFailedTitle'), t('apikeys.copyFailedMsg'));
       }
     };
   });
@@ -1721,11 +2444,11 @@ function renderApiKeys(keys) {
         if (data.success) {
           renderApiKeys(currentApiKeys.filter(k => k.id !== keyId));
         } else {
-          showApiKeyMessage('No se pudo revocar', data.error || 'Error desconocido del panel.');
+          showApiKeyMessage(t('apikeys.revokeFailedTitle'), data.error || t('apikeys.unknownError'));
         }
       } catch (err) {
         console.error('Error revoking key:', err);
-        showApiKeyMessage('Error de conexion', 'No se pudo hablar con el panel.');
+        showApiKeyMessage(t('apikeys.connectionErrorTitle'), t('apikeys.connectionErrorMsg'));
       }
     };
   });
@@ -1747,10 +2470,10 @@ if (btnGenApikey) {
         await loadUserApiKeys(selectedEditUsername);
         await showApiKeyDetails({ name: data.name, key: data.key, expiresAt: data.expiresAt });
       } else {
-        await showApiKeyMessage('No se pudo generar', data.error || 'Error desconocido del panel.');
+        await showApiKeyMessage(t('apikeys.generateFailedTitle'), data.error || t('apikeys.unknownError'));
       }
     } catch (err) {
-      await showApiKeyMessage('Error de conexion', 'No se pudo hablar con el panel. Revisá la conexión y probá de nuevo.');
+      await showApiKeyMessage(t('apikeys.connectionErrorTitle'), t('apikeys.connectionErrorRetry'));
     }
   };
 }
@@ -1767,13 +2490,13 @@ function selectUserForEdit(user) {
     }
   });
 
-  userFormTitle.textContent = `Editar: ${user.username}`;
+  userFormTitle.textContent = t('users.editTitle', { name: user.username });
   editUsernameInput.value = user.username;
   editUsernameInput.disabled = true;
   editPasswordInput.value = '';
   editPasswordInput.required = false;
-  editPasswordInput.placeholder = 'Dejar en blanco para no cambiar...';
-  labelEditPassword.innerHTML = `<i class="fa-solid fa-lock"></i> Nueva Contraseña`;
+  editPasswordInput.placeholder = t('users.passwordLeaveBlank');
+  labelEditPassword.innerHTML = `<i class="fa-solid fa-lock"></i> ${t('users.newPassword')}`;
   editRoleSelect.value = user.role;
 
   // Toggle permissions section based on role
@@ -1805,7 +2528,7 @@ function selectUserForEdit(user) {
     renderApiKeys([]);
   }
 
-  btnSubmitUser.innerHTML = `<i class="fa-solid fa-save"></i> Guardar Cambios`;
+  btnSubmitUser.innerHTML = `<i class="fa-solid fa-save"></i> ${t('common.saveChanges')}`;
   userFormError.classList.add('hidden');
 }
 
@@ -1829,13 +2552,13 @@ function resetUserForm() {
     Array.from(usersListTbody.children).forEach(tr => tr.className = '');
   }
 
-  userFormTitle.textContent = "Nuevo Usuario";
+  userFormTitle.textContent = t('users.newUser');
   editUsernameInput.value = '';
   editUsernameInput.disabled = false;
   editPasswordInput.value = '';
   editPasswordInput.required = true;
-  editPasswordInput.placeholder = 'Contraseña...';
-  labelEditPassword.innerHTML = `<i class="fa-solid fa-lock"></i> Contraseña`;
+  editPasswordInput.placeholder = t('users.passwordPlaceholder');
+  labelEditPassword.innerHTML = `<i class="fa-solid fa-lock"></i> ${t('common.password')}`;
   editRoleSelect.value = 'user';
   
   permissionsSection.style.display = 'block';
@@ -1843,7 +2566,7 @@ function resetUserForm() {
 
   btnCancelEdit.classList.add('hidden');
   btnDeleteUser.classList.add('hidden');
-  btnSubmitUser.innerHTML = `<i class="fa-solid fa-user-plus"></i> Crear Usuario`;
+  btnSubmitUser.innerHTML = `<i class="fa-solid fa-user-plus"></i> ${t('users.create')}`;
   userFormError.classList.add('hidden');
   if (apikeysSection) apikeysSection.style.display = 'none';
   renderApiKeys([]);
@@ -1866,7 +2589,7 @@ if (editRoleSelect) {
 if (btnDeleteUser) {
   btnDeleteUser.onclick = async () => {
     if (!selectedEditUsername) return;
-    if (!confirm(`¿Estás seguro de que deseas eliminar al usuario "${selectedEditUsername}"?`)) return;
+    if (!confirm(t('users.deleteConfirm', { name: selectedEditUsername }))) return;
     
     try {
       const res = await apiFetch(`/api/users/${selectedEditUsername}`, { method: 'DELETE' });
@@ -1875,11 +2598,11 @@ if (btnDeleteUser) {
         resetUserForm();
         loadUsersList();
       } else {
-        userFormError.textContent = data.error || 'Error al eliminar usuario';
+        userFormError.textContent = data.error || t('users.deleteError');
         userFormError.classList.remove('hidden');
       }
     } catch (err) {
-      userFormError.textContent = 'Error al conectar con el servidor';
+      userFormError.textContent = t('common.connectionError');
       userFormError.classList.remove('hidden');
     }
   };
@@ -1941,11 +2664,11 @@ if (userDetailForm) {
         loadUsersList();
         loadServers();
       } else {
-      userFormError.textContent = data.error || 'Error al procesar usuario';
+      userFormError.textContent = data.error || t('users.processError');
       userFormError.classList.remove('hidden');
     }
   } catch (err) {
-    userFormError.textContent = 'Error al conectar con el servidor';
+    userFormError.textContent = t('common.connectionError');
     userFormError.classList.remove('hidden');
   }
 };
@@ -2090,14 +2813,14 @@ function addQbRow(label = '', cmd = '', color = 'default') {
   const row = document.createElement('div');
   row.className = 'qb-row';
   row.innerHTML = `
-    <input type="text" class="qb-label" placeholder="Nombre (Ej: Iniciar)" value="${label}">
-    <input type="text" class="qb-cmd" placeholder="Comando (Ej: ./start.sh\\n)" value="${cmd.replace(/\n/g, '\\n')}">
+    <input type="text" class="qb-label" placeholder="${t('qb.labelPlaceholder')}" value="${label}">
+    <input type="text" class="qb-cmd" placeholder="${t('qb.cmdPlaceholder')}" value="${cmd.replace(/\n/g, '\\n')}">
     <select class="qb-color">
-      <option value="default" ${color==='default'?'selected':''}>Gris</option>
-      <option value="success" ${color==='success'?'selected':''}>Verde</option>
-      <option value="danger" ${color==='danger'?'selected':''}>Rojo</option>
+      <option value="default" ${color==='default'?'selected':''}>${t('qb.colorGray')}</option>
+      <option value="success" ${color==='success'?'selected':''}>${t('qb.colorGreen')}</option>
+      <option value="danger" ${color==='danger'?'selected':''}>${t('qb.colorRed')}</option>
     </select>
-    <button class="btn-icon btn-icon-danger qb-del" title="Eliminar"><i class="fa-solid fa-trash"></i></button>
+    <button class="btn-icon btn-icon-danger qb-del" title="${t('common.delete')}"><i class="fa-solid fa-trash"></i></button>
   `;
   row.querySelector('.qb-del').onclick = () => row.remove();
   qbList.appendChild(row);
@@ -2129,9 +2852,9 @@ btnSaveQb?.addEventListener('click', async () => {
       modalQuickButtonsConfig.classList.add('hidden');
     } else {
       const data = await res.json();
-      alert(data.error || 'Error al guardar');
+      alert(data.error || t('qb.saveError'));
     }
   } catch (err) {
-    alert('Error de conexión');
+    alert(t('qb.connectionError'));
   }
 });

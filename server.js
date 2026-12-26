@@ -22,6 +22,22 @@ const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas
 // Active sessions map: token -> { username, role, expiresAt }
 const activeSessions = new Map();
 
+// Preferencias esteticas del panel (por usuario)
+const DEFAULT_PREFERENCES = Object.freeze({
+  theme: 'dark',        // 'dark' | 'light'
+  serversView: 'cards', // 'cards' | 'list'
+  language: 'es'        // 'es' | 'en'
+});
+
+function normalizePreferences(prefs) {
+  const p = (prefs && typeof prefs === 'object') ? prefs : {};
+  return {
+    theme: p.theme === 'light' ? 'light' : 'dark',
+    serversView: p.serversView === 'list' ? 'list' : 'cards',
+    language: p.language === 'en' ? 'en' : 'es'
+  };
+}
+
 // Initialize users database
 function loadUsers() {
   if (!fs.existsSync(USERS_FILE)) {
@@ -54,6 +70,14 @@ function loadUsers() {
       }
       if (!u.apiKeys) {
         u.apiKeys = [];
+        changed = true;
+      }
+      const normPrefs = normalizePreferences(u.preferences);
+      if (!u.preferences ||
+          u.preferences.theme !== normPrefs.theme ||
+          u.preferences.serversView !== normPrefs.serversView ||
+          u.preferences.language !== normPrefs.language) {
+        u.preferences = normPrefs;
         changed = true;
       }
       u.apiKeys.forEach(k => {
@@ -303,7 +327,13 @@ app.post('/api/login', (req, res) => {
   if (user && verifyPassword(password, user)) {
     loginAttempts.delete(ip);
     const token = createSession(user.username, user.role);
-    return res.json({ success: true, token, username: user.username, role: user.role });
+    return res.json({
+      success: true,
+      token,
+      username: user.username,
+      role: user.role,
+      preferences: normalizePreferences(user.preferences)
+    });
   }
 
   const rec = loginAttempts.get(ip) || { fails: 0, blockedUntil: 0 };
@@ -418,6 +448,29 @@ app.put('/api/servers/:id/buttons', requireAuth, requireAdmin, (req, res) => {
   broadcastToUI({ type: 'server_updated', server });
 
   res.json({ success: true, quickButtons: server.quickButtons });
+});
+
+// PREFERENCIAS ESTETICAS DEL USUARIO AUTENTICADO
+app.get('/api/me/preferences', requireAuth, (req, res) => {
+  res.json({ success: true, preferences: normalizePreferences(req.user.preferences) });
+});
+
+app.put('/api/me/preferences', requireAuth, (req, res) => {
+  const incoming = (req.body && typeof req.body === 'object') ? req.body : {};
+  const userDb = loadUsers();
+  const user = userDb.users.find(u => u.username.toLowerCase() === req.user.username.toLowerCase());
+  if (!user) {
+    return res.status(404).json({ error: 'Usuario no encontrado' });
+  }
+  const current = normalizePreferences(user.preferences);
+  const merged = normalizePreferences({
+    theme: incoming.theme !== undefined ? incoming.theme : current.theme,
+    serversView: incoming.serversView !== undefined ? incoming.serversView : current.serversView,
+    language: incoming.language !== undefined ? incoming.language : current.language
+  });
+  user.preferences = merged;
+  saveUsers(userDb);
+  res.json({ success: true, preferences: merged });
 });
 
 // USER MANAGEMENT API (Admin only)
