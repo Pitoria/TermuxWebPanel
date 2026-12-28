@@ -41,7 +41,7 @@
   <!-- xterm.css -->
   <link rel="stylesheet" href="libs/xterm/xterm.css">
   <!-- CSS Personalizado -->
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 
@@ -608,6 +608,50 @@ curl -o agent.py http://<span class="server-host-placeholder">localhost:3000</sp
     </div>
   </div>
 
+  <!-- USUARIOS ACTIVOS E HISTORIAL (drawer derecho) -->
+  <button id="btn-active-users" class="active-users-fab hidden" type="button" aria-label="Usuarios activos" data-i18n-title="presence.fabTitle">
+    <i class="fa-solid fa-users"></i>
+    <span id="active-users-badge" class="active-users-badge hidden">0</span>
+  </button>
+
+  <div id="active-users-overlay" class="active-users-overlay hidden"></div>
+  <aside id="active-users-drawer" class="active-users-drawer" aria-hidden="true">
+    <div class="au-drawer-header">
+      <div class="au-drawer-title">
+        <i class="fa-solid fa-users"></i>
+        <h3 data-i18n="presence.title">Usuarios activos</h3>
+      </div>
+      <button id="btn-close-active-users" class="btn-icon" type="button" data-i18n-title="common.close">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <div class="au-tabs" role="tablist">
+      <button id="au-tab-active" class="au-tab active" type="button" data-au-tab="active" role="tab" aria-selected="true" data-i18n="presence.tabActive">Activos</button>
+      <button id="au-tab-history" class="au-tab hidden" type="button" data-au-tab="history" role="tab" aria-selected="false" data-i18n="presence.tabHistory">Historial</button>
+    </div>
+    <div id="au-pane-active" class="au-pane active">
+      <div class="au-pane-toolbar">
+        <span id="au-active-count" class="au-count-label"></span>
+        <button id="btn-refresh-sessions" class="btn-icon" type="button" data-i18n-title="presence.refresh">
+          <i class="fa-solid fa-rotate"></i>
+        </button>
+      </div>
+      <div id="au-sessions-list" class="au-list"></div>
+    </div>
+    <div id="au-pane-history" class="au-pane">
+      <div class="au-history-filters">
+        <select id="au-filter-action" class="au-input">
+          <option value="" data-i18n="presence.allActions">Todas las acciones</option>
+        </select>
+        <input id="au-filter-text" class="au-input" type="text" placeholder="Buscar usuario, detalle o IP..." data-i18n-placeholder="presence.searchPlaceholder">
+        <div class="au-history-actions">
+          <button id="btn-refresh-audit" class="btn-small btn-outline" type="button"><i class="fa-solid fa-rotate"></i> <span data-i18n="presence.refresh">Actualizar</span></button>
+        </div>
+      </div>
+      <div id="au-audit-list" class="au-list"></div>
+    </div>
+  </aside>
+
   <div id="sidebar-overlay" class="sidebar-overlay hidden"></div>
 
   <!-- Librería Chart.js -->
@@ -616,7 +660,7 @@ curl -o agent.py http://<span class="server-host-placeholder">localhost:3000</sp
   <script src="libs/xterm/xterm.js"></script>
   <script src="libs/xterm/xterm-addon-fit.js"></script>
   <!-- App JS -->
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
   <!-- Game Servers Logic -->
   <script src="game_servers.js?v=6"></script>
 </body>

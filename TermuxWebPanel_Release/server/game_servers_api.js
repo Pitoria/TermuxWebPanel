@@ -25,8 +25,15 @@ function newReqId() {
  * Factory: necesita el puente con los agentes (getAgent + agentRequest)
  * para poder listar/controlar tmux en otros dispositivos.
  */
-module.exports = function createGameServersApi({ getAgent, agentRequest }) {
+module.exports = function createGameServersApi({ getAgent, agentRequest, audit }) {
   const GAME_SERVERS_FILE = path.join(__dirname, 'game_servers.json');
+
+  function logAudit(req, action, opts) {
+    if (typeof audit !== 'function') return;
+    try {
+      audit(req, action, opts || {});
+    } catch (e) { /* el audit nunca debe romper la operacion */ }
+  }
 
   function requireAdmin(req, res, next) {
     if (!req.user || req.user.role !== 'admin') {
@@ -204,6 +211,7 @@ module.exports = function createGameServersApi({ getAgent, agentRequest }) {
     const { servers } = req.body;
     if (Array.isArray(servers)) {
       saveGameServersConfig(servers);
+      logAudit(req, 'game_servers_updated', { target: 'Servicios', detail: 'servicios configurados: ' + servers.length });
       res.json({ success: true });
     } else {
       res.status(400).json({ success: false, error: 'Invalid data' });
@@ -246,10 +254,16 @@ module.exports = function createGameServersApi({ getAgent, agentRequest }) {
     if (!srv) return res.status(404).json({ error: 'Server not found' });
 
     const { action, command } = req.body;
+    const actionTarget = (srv.name || srv.id) + (srv.tmuxSession ? ' (' + srv.tmuxSession + ')' : '');
+    const actionAgent = srv.agentId || 'local';
+    const actionDetail = String(action || '') + (action === 'command' && command ? ': ' + command : '');
 
     if (srv.agentId) {
       const agent = getAgent(srv.agentId);
-      if (!agent) return res.json({ success: false, error: 'El agente ' + srv.agentId + ' está desconectado' });
+      if (!agent) {
+        logAudit(req, 'game_server_action', { agent: actionAgent, target: actionTarget, detail: actionDetail + ' (agente desconectado)' });
+        return res.json({ success: false, error: 'El agente ' + srv.agentId + ' está desconectado' });
+      }
       try {
         const r = await agentRequest(agent, {
           type: 'tmux_op',
@@ -261,8 +275,10 @@ module.exports = function createGameServersApi({ getAgent, agentRequest }) {
           directory: srv.directory,
           reqId: newReqId()
         }, 40000);
+        logAudit(req, 'game_server_action', { agent: actionAgent, target: actionTarget, detail: actionDetail });
         return res.json({ success: true, result: r });
       } catch (e) {
+        logAudit(req, 'game_server_action', { agent: actionAgent, target: actionTarget, detail: actionDetail + ' (error: ' + e.message + ')' });
         return res.json({ success: false, error: e.message });
       }
     }
@@ -289,8 +305,10 @@ module.exports = function createGameServersApi({ getAgent, agentRequest }) {
       } else if (action === 'command' && command) {
         await execPromise(`tmux send-keys -t ${srv.tmuxSession} "${command.replace(/"/g, '\\"')}" ENTER`);
       }
+      logAudit(req, 'game_server_action', { agent: actionAgent, target: actionTarget, detail: actionDetail });
       res.json({ success: true });
     } catch (e) {
+      logAudit(req, 'game_server_action', { agent: actionAgent, target: actionTarget, detail: actionDetail + ' (error: ' + e.message + ')' });
       res.json({ success: false, error: e.message });
     }
   });
@@ -302,8 +320,14 @@ module.exports = function createGameServersApi({ getAgent, agentRequest }) {
     if (idx === -1) {
       return res.status(404).json({ success: false, error: 'Server not found' });
     }
+    const removed = servers[idx];
     servers.splice(idx, 1);
     saveGameServersConfig(servers);
+    logAudit(req, 'game_server_deleted', {
+      agent: removed.agentId || 'local',
+      target: (removed.name || removed.id) + (removed.tmuxSession ? ' (' + removed.tmuxSession + ')' : ''),
+      detail: 'eliminado'
+    });
     res.json({ success: true });
   });
 

@@ -14,13 +14,132 @@ const TCP_PORT = process.env.TCP_PORT || 3001;
 const DATA_FILE = path.join(__dirname, 'servers.json');
 const USERS_FILE = path.join(__dirname, 'users.json');
 const INITIAL_PASSWORD_FILE = path.join(__dirname, 'admin-initial-password.txt');
+const AUDIT_FILE = path.join(__dirname, 'audit.jsonl');
+const AUDIT_MAX_ENTRIES = 3000;
 
 // PBKDF2: OWASP recomienda >= 210000 iteraciones para SHA-512
 const PBKDF2_ITERATIONS = 210000;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas
 
-// Active sessions map: token -> { username, role, expiresAt }
+// Active sessions map: token -> { id, username, role, ip, createdAt, lastSeen, expiresAt }
 const activeSessions = new Map();
+
+// ---------- Registro de actividad (audit log) ----------
+let auditLineCount = null;
+
+function countAuditLines() {
+  try {
+    if (!fs.existsSync(AUDIT_FILE)) return 0;
+    const raw = fs.readFileSync(AUDIT_FILE, 'utf8');
+    return raw.split('\n').filter(l => l.trim()).length;
+  } catch (e) {
+    return 0;
+  }
+}
+
+function trimAuditFile() {
+  try {
+    const raw = fs.readFileSync(AUDIT_FILE, 'utf8');
+    const lines = raw.split('\n').filter(l => l.trim());
+    const kept = lines.slice(-AUDIT_MAX_ENTRIES);
+    fs.writeFileSync(AUDIT_FILE, kept.join('\n') + (kept.length ? '\n' : ''), { mode: 0o600 });
+    auditLineCount = kept.length;
+  } catch (err) {
+    console.error('Error recortando audit log:', err.message);
+  }
+}
+
+function truncAudit(value, max) {
+  const s = value === undefined || value === null ? '' : String(value);
+  return s.length > max ? s.slice(0, max) + '…' : s;
+}
+
+function writeAudit(entry) {
+  try {
+    if (auditLineCount === null) auditLineCount = countAuditLines();
+    const e = {
+      ts: new Date().toISOString(),
+      username: truncAudit((entry && entry.username) || 'anonymous', 64),
+      role: truncAudit((entry && entry.role) || '', 32),
+      ip: truncAudit((entry && entry.ip) || 'unknown', 64),
+      action: truncAudit((entry && entry.action) || '', 64),
+      agent: truncAudit((entry && entry.agent) || '', 64),
+      target: truncAudit((entry && entry.target) || '', 300),
+      detail: truncAudit((entry && entry.detail) || '', 500)
+    };
+    fs.appendFileSync(AUDIT_FILE, JSON.stringify(e) + '\n', { mode: 0o600 });
+    auditLineCount += 1;
+    if (auditLineCount > AUDIT_MAX_ENTRIES + 100) trimAuditFile();
+  } catch (err) {
+    console.error('Error escribiendo audit log:', err.message);
+  }
+}
+
+function reqClientIP(req) {
+  if (!req) return 'unknown';
+  if (req.auditIp) return req.auditIp;
+  try {
+    return clientIP(req);
+  } catch (e) {
+    return 'unknown';
+  }
+}
+
+function audit(req, action, opts = {}) {
+  const u = (req && req.user) || {};
+  const actor = opts.actor || {};
+  writeAudit({
+    username: actor.username || u.username || (req && req.auditUsername) || 'anonymous',
+    role: actor.role || u.role || (req && req.auditRole) || '',
+    ip: actor.ip || reqClientIP(req),
+    action,
+    agent: opts.agent || (req && req.params && req.params.agentId) || '',
+    target: opts.target || '',
+    detail: opts.detail || ''
+  });
+}
+
+function readAuditEntries() {
+  try {
+    if (!fs.existsSync(AUDIT_FILE)) return [];
+    const raw = fs.readFileSync(AUDIT_FILE, 'utf8');
+    const out = [];
+    raw.split('\n').forEach(line => {
+      if (!line.trim()) return;
+      try {
+        const e = JSON.parse(line);
+        if (e && typeof e === 'object') out.push(e);
+      } catch (err) { /* linea corrupta: se ignora */ }
+    });
+    return out;
+  } catch (err) {
+    console.error('Error leyendo audit log:', err.message);
+    return [];
+  }
+}
+
+function extractBearerToken(req) {
+  const authHeader = req.headers && req.headers['authorization'];
+  if (authHeader) {
+    const parts = authHeader.split(' ');
+    if (parts.length === 2 && parts[0].toLowerCase() === 'bearer') {
+      return parts[1];
+    }
+  }
+  if (req.query && req.query.token) return String(req.query.token);
+  return null;
+}
+
+// Cierra las conexiones WebSocket asociadas a una sesion revocada
+function closeSessionSockets(sessionId) {
+  if (!sessionId) return;
+  uiClients.forEach(ws => {
+    if (ws.sessionId === sessionId && ws.readyState === WebSocket.OPEN) {
+      try { ws.send(JSON.stringify({ type: 'session_revoked' })); } catch (e) {}
+      try { ws.close(4401, 'session_revoked'); } catch (e) {}
+    }
+  });
+}
 
 // Preferencias esteticas del panel (por usuario)
 const DEFAULT_PREFERENCES = Object.freeze({
@@ -131,9 +250,18 @@ function safeEqualHex(a, b) {
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 }
 
-function createSession(username, role) {
+function createSession(username, role, ip) {
   const token = crypto.randomBytes(24).toString('hex');
-  activeSessions.set(token, { username, role, expiresAt: Date.now() + SESSION_TTL_MS });
+  const now = Date.now();
+  activeSessions.set(token, {
+    id: 'sess_' + crypto.randomBytes(8).toString('hex'),
+    username,
+    role,
+    ip: ip || 'unknown',
+    createdAt: now,
+    lastSeen: now,
+    expiresAt: now + SESSION_TTL_MS
+  });
   return token;
 }
 
@@ -194,6 +322,9 @@ function requireAuth(req, res, next) {
         activeSessions.delete(token);
         return res.status(401).json({ error: 'Usuario no encontrado' });
       }
+      session.lastSeen = Date.now();
+      session.role = user.role;
+      req.sessionId = session.id;
       req.user = user;
       return next();
     }
@@ -201,6 +332,8 @@ function requireAuth(req, res, next) {
     // Check API keys
     const apiUser = findUserByApiKey(token);
     if (apiUser) {
+      req.sessionId = null;
+      req.authType = 'apikey';
       req.user = apiUser;
       return next();
     }
@@ -221,6 +354,8 @@ function requireAuth(req, res, next) {
         const userDb = loadUsers();
         const user = userDb.users.find(u => u.username.toLowerCase() === username.toLowerCase());
         if (user && verifyPassword(password, user)) {
+          req.sessionId = null;
+          req.authType = 'basic';
           req.user = user;
           return next();
         }
@@ -299,7 +434,8 @@ const LOGIN_BLOCK_MS = 5 * 60 * 1000;
 
 function clientIP(req) {
   // Detras de Cloudflare el socket es local: usamos el header real
-  return String(req.headers['cf-connecting-ip'] || req.ip || req.socket.remoteAddress || 'unknown');
+  const cf = req.headers && req.headers['cf-connecting-ip'];
+  return String(cf || req.ip || (req.socket && req.socket.remoteAddress) || req.remoteAddress || 'unknown');
 }
 
 function loginBlocked(ip) {
@@ -315,9 +451,11 @@ app.post('/api/login', (req, res) => {
   const ip = clientIP(req);
 
   if (loginBlocked(ip)) {
+    audit(req, 'login_failed', { actor: { username: username || 'anonymous', role: 'anonymous' }, detail: 'Bloqueado por demasiados intentos' });
     return res.status(429).json({ success: false, message: 'Demasiados intentos. Esperá unos minutos.' });
   }
   if (!username || !password) {
+    audit(req, 'login_failed', { actor: { username: username || 'anonymous', role: 'anonymous' }, detail: 'Faltan usuario o contraseña' });
     return res.status(400).json({ success: false, message: 'Usuario y contraseña son requeridos' });
   }
 
@@ -326,7 +464,16 @@ app.post('/api/login', (req, res) => {
 
   if (user && verifyPassword(password, user)) {
     loginAttempts.delete(ip);
-    const token = createSession(user.username, user.role);
+    const token = createSession(user.username, user.role, ip);
+    writeAudit({
+      username: user.username,
+      role: user.role,
+      ip,
+      action: 'login',
+      target: user.username,
+      detail: 'Inicio de sesión'
+    });
+    broadcastToUI({ type: 'sessions_update' });
     return res.json({
       success: true,
       token,
@@ -336,6 +483,7 @@ app.post('/api/login', (req, res) => {
     });
   }
 
+  audit(req, 'login_failed', { actor: { username: String(username || '').substring(0, 64) || 'anonymous', role: 'anonymous' }, detail: 'Credenciales inválidas' });
   const rec = loginAttempts.get(ip) || { fails: 0, blockedUntil: 0 };
   rec.fails += 1;
   if (rec.fails >= LOGIN_MAX_FAILS) {
@@ -344,6 +492,107 @@ app.post('/api/login', (req, res) => {
   }
   loginAttempts.set(ip, rec);
   setTimeout(() => res.status(401).json({ success: false, message: 'Usuario o contraseña incorrectos' }), 350);
+});
+
+// Cerrar sesión: invalida el token en el servidor (no solo en el navegador)
+app.post('/api/logout', (req, res) => {
+  const token = extractBearerToken(req);
+  const session = token ? activeSessions.get(token) : null;
+  if (session) {
+    activeSessions.delete(token);
+    writeAudit({
+      username: session.username,
+      role: session.role,
+      ip: clientIP(req),
+      action: 'logout',
+      target: session.username,
+      detail: 'Sesión ' + session.id
+    });
+    closeSessionSockets(session.id);
+    broadcastToUI({ type: 'sessions_update' });
+  }
+  res.json({ success: true });
+});
+
+// Sesiones activas (sin exponer tokens)
+app.get('/api/sessions/active', requireAuth, (req, res) => {
+  const now = Date.now();
+  const openBySession = new Map();
+  uiClients.forEach(ws => {
+    if (ws.sessionId && ws.readyState === WebSocket.OPEN) {
+      openBySession.set(ws.sessionId, (openBySession.get(ws.sessionId) || 0) + 1);
+    }
+  });
+  for (const [token, s] of activeSessions.entries()) {
+    if (s.expiresAt && s.expiresAt < now) activeSessions.delete(token);
+  }
+  const isAdmin = !!(req.user && req.user.role === 'admin');
+  const sessions = [];
+  for (const s of activeSessions.values()) {
+    const item = {
+      id: s.id,
+      username: s.username,
+      role: s.role,
+      createdAt: new Date(s.createdAt || now).toISOString(),
+      lastSeen: new Date(s.lastSeen || s.createdAt || now).toISOString(),
+      expiresAt: new Date(s.expiresAt || now).toISOString(),
+      online: (openBySession.get(s.id) || 0) > 0,
+      current: !!(req.sessionId && s.id === req.sessionId)
+    };
+    if (isAdmin) item.ip = s.ip || 'unknown';
+    sessions.push(item);
+  }
+  sessions.sort((a, b) => {
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    return Date.parse(b.lastSeen) - Date.parse(a.lastSeen);
+  });
+  res.json({ sessions, now: new Date(now).toISOString() });
+});
+
+// Cerrar una sesión (admin: cualquiera; usuario: solo las propias; nunca la sesión actual)
+app.delete('/api/sessions/:id', requireAuth, (req, res) => {
+  const id = req.params.id;
+  let tokenToDelete = null;
+  let target = null;
+  for (const [token, s] of activeSessions.entries()) {
+    if (s.id === id) { tokenToDelete = token; target = s; break; }
+  }
+  if (!target) return res.status(404).json({ error: 'Sesión no encontrada' });
+  const isAdmin = !!(req.user && req.user.role === 'admin');
+  if (!isAdmin && String(target.username).toLowerCase() !== String(req.user.username).toLowerCase()) {
+    return res.status(403).json({ error: 'Acceso denegado' });
+  }
+  if (req.sessionId && target.id === req.sessionId) {
+    return res.status(400).json({ error: 'No podés cerrar tu propia sesión actual' });
+  }
+  activeSessions.delete(tokenToDelete);
+  closeSessionSockets(target.id);
+  audit(req, 'session_revoked', {
+    target: target.username + ' (' + target.id + ')',
+    detail: 'Sesión cerrada por ' + req.user.username
+  });
+  broadcastToUI({ type: 'sessions_update' });
+  res.json({ success: true });
+});
+
+// Historial de actividad (solo admin)
+app.get('/api/audit', requireAuth, requireAdmin, (req, res) => {
+  const limitRaw = parseInt(req.query.limit, 10);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 500) : 100;
+  const username = String(req.query.username || '').trim().toLowerCase();
+  const action = String(req.query.action || '').trim();
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const all = readAuditEntries();
+  const actions = Array.from(new Set(all.map(e => e.action).filter(Boolean))).sort();
+  let entries = all.slice().reverse();
+  if (username) entries = entries.filter(e => String(e.username || '').toLowerCase() === username);
+  if (action) entries = entries.filter(e => e.action === action);
+  if (q) {
+    entries = entries.filter(e => [e.username, e.role, e.ip, e.action, e.agent, e.target, e.detail]
+      .some(v => String(v || '').toLowerCase().includes(q)));
+  }
+  const total = entries.length;
+  res.json({ entries: entries.slice(0, limit), total, limit, actions });
 });
 
 // List all registered servers with their online status
@@ -395,6 +644,8 @@ app.post('/api/servers', requireAuth, requireAdmin, (req, res) => {
   db.servers.push(newServer);
   saveDatabase(db);
 
+  audit(req, 'agent_added', { agent: id, target: `${newServer.name} (${id})` });
+
   res.json({ success: true, server: newServer });
 });
 
@@ -402,6 +653,7 @@ app.post('/api/servers', requireAuth, requireAdmin, (req, res) => {
 app.delete('/api/servers/:id', requireAuth, requireAdmin, (req, res) => {
   const { id } = req.params;
   const db = loadDatabase();
+  const removedServer = db.servers.find(srv => srv.id === id);
   
   const initialLen = db.servers.length;
   db.servers = db.servers.filter(srv => srv.id !== id);
@@ -411,6 +663,10 @@ app.delete('/api/servers/:id', requireAuth, requireAdmin, (req, res) => {
   }
 
   saveDatabase(db);
+  audit(req, 'agent_deleted', {
+    agent: id,
+    target: removedServer ? `${removedServer.name} (${id})` : id
+  });
 
   // Disconnect agent if connected
   if (activeAgents.has(id)) {
@@ -443,6 +699,11 @@ app.put('/api/servers/:id/buttons', requireAuth, requireAdmin, (req, res) => {
 
   server.quickButtons = quickButtons;
   saveDatabase(db);
+  audit(req, 'quick_buttons_updated', {
+    agent: id,
+    target: server.name ? `${server.name} (${id})` : id,
+    detail: quickButtons.map(b => b && b.label).filter(Boolean).join(', ')
+  });
   
   // Notify UI clients about the update
   broadcastToUI({ type: 'server_updated', server });
@@ -470,6 +731,10 @@ app.put('/api/me/preferences', requireAuth, (req, res) => {
   });
   user.preferences = merged;
   saveUsers(userDb);
+  audit(req, 'preferences_updated', {
+    target: user.username,
+    detail: `tema=${merged.theme}, vista=${merged.serversView}, idioma=${merged.language}`
+  });
   res.json({ success: true, preferences: merged });
 });
 
@@ -503,6 +768,7 @@ app.post('/api/users', requireAuth, requireAdmin, (req, res) => {
 
   userDb.users.push(newUser);
   saveUsers(userDb);
+  audit(req, 'user_created', { target: newUser.username, detail: 'rol=' + newUser.role });
 
   res.json({ success: true, user: { username: newUser.username, role: newUser.role, permissions: newUser.permissions } });
 });
@@ -524,6 +790,7 @@ app.put('/api/users/:username', requireAuth, requireAdmin, (req, res) => {
     }
   }
   
+  const prevRole = user.role;
   if (role) user.role = role;
   if (permissions) user.permissions = permissions;
   
@@ -536,13 +803,25 @@ app.put('/api/users/:username', requireAuth, requireAdmin, (req, res) => {
   
   saveUsers(userDb);
   
+  const changes = [];
+  if (role && role !== prevRole) changes.push('rol=' + role);
+  if (permissions) changes.push('permisos actualizados');
+  let revoked = 0;
   if (password && password.trim() !== '') {
+    changes.push('contraseña cambiada');
     for (const [token, session] of activeSessions.entries()) {
       if (session.username.toLowerCase() === username.toLowerCase() && session.username.toLowerCase() !== req.user.username.toLowerCase()) {
         activeSessions.delete(token);
+        closeSessionSockets(session.id);
+        revoked += 1;
       }
     }
+    if (revoked > 0) {
+      changes.push('sesiones cerradas: ' + revoked);
+      broadcastToUI({ type: 'sessions_update' });
+    }
   }
+  audit(req, 'user_updated', { target: user.username, detail: changes.join(', ') });
   
   res.json({ success: true, user: { username: user.username, role: user.role, permissions: user.permissions } });
 });
@@ -600,6 +879,10 @@ app.post('/api/api-keys', requireAuth, requireAdmin, (req, res) => {
   if (!user.apiKeys) user.apiKeys = [];
   user.apiKeys.push(entry);
   saveUsers(userDb);
+  audit(req, 'apikey_created', {
+    target: `${user.username}/${entry.name}`,
+    detail: entry.expiresAt ? 'vence ' + entry.expiresAt : 'sin vencimiento'
+  });
   
   res.json({ success: true, key, id: entry.id, keyPrefix: entry.keyPrefix, name: entry.name, createdAt: entry.createdAt, expiresAt: entry.expiresAt });
 });
@@ -622,8 +905,13 @@ app.delete('/api/api-keys/:username/:keyId', requireAuth, requireAdmin, (req, re
     return res.status(404).json({ error: 'API key no encontrada' });
   }
   
+  const removedKey = user.apiKeys[idx];
   user.apiKeys.splice(idx, 1);
   saveUsers(userDb);
+  audit(req, 'apikey_revoked', {
+    target: `${user.username}/${removedKey && removedKey.name ? removedKey.name : keyId}`,
+    detail: removedKey && removedKey.id ? removedKey.id : ''
+  });
   
   res.json({ success: true });
 });
@@ -653,11 +941,19 @@ app.delete('/api/users/:username', requireAuth, requireAdmin, (req, res) => {
   saveUsers(userDb);
 
   // Terminate any active sessions for the deleted user
+  let revoked = 0;
   for (const [token, session] of activeSessions.entries()) {
     if (session.username.toLowerCase() === username.toLowerCase()) {
       activeSessions.delete(token);
+      closeSessionSockets(session.id);
+      revoked += 1;
     }
   }
+  audit(req, 'user_deleted', {
+    target: userToDelete.username,
+    detail: 'rol=' + userToDelete.role + (revoked > 0 ? ', sesiones cerradas: ' + revoked : '')
+  });
+  if (revoked > 0) broadcastToUI({ type: 'sessions_update' });
 
   res.json({ success: true });
 });
@@ -677,6 +973,7 @@ app.post('/api/terminal/:agentId', requireAuth, (req, res) => {
   }
   
   sendTCPPacket(agent.socket, 2, data);
+  audit(req, 'console_command', { agent: agentId, target: agentId, detail: data });
   res.json({ success: true, sent: data.length });
 });
 
@@ -762,6 +1059,7 @@ app.get('/api/servers/:agentId/download', requireAuth, async (req, res) => {
     });
     const buf = Buffer.from(msg.content || '', 'base64');
     const filename = path.basename(filePath);
+    audit(req, 'file_download', { agent: agentId, target: filePath, detail: buf.length + ' bytes' });
     res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
     res.setHeader('Content-Type', 'application/octet-stream');
     res.send(buf);
@@ -798,6 +1096,7 @@ app.post('/api/servers/:agentId/upload', requireAuth, async (req, res) => {
       content: buf.toString('base64'),
       reqId: 'http_' + crypto.randomBytes(8).toString('hex')
     });
+    audit(req, 'file_upload', { agent: agentId, target: filePath, detail: buf.length + ' bytes' });
     res.json({ success: true });
   } catch (err) {
     if (!res.headersSent) res.status(500).json({ error: err.message });
@@ -817,6 +1116,7 @@ app.post('/api/servers/update-all', requireAuth, requireAdmin, (req, res) => {
     sendTCPPacket(agent.socket, 1, payload);
     count++;
   }
+  audit(req, 'agents_update_all', { detail: 'agentes actualizados: ' + count });
   res.json({ success: true, updatedCount: count });
 });
 
@@ -827,6 +1127,11 @@ const wss = new WebSocket.Server({ noServer: true });
 httpServer.on('upgrade', (request, socket, head) => {
   const parsedUrl = url.parse(request.url, true);
   const token = parsedUrl.query.token;
+  const ip = String(
+    (request.headers && request.headers['cf-connecting-ip']) ||
+    (request.socket && request.socket.remoteAddress) ||
+    'unknown'
+  );
 
   if (!token) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
@@ -835,10 +1140,14 @@ httpServer.on('upgrade', (request, socket, head) => {
   }
 
   // Session token
-  if (activeSessions.has(token)) {
+  const session = getSession(token);
+  if (session) {
+    session.lastSeen = Date.now();
     return wss.handleUpgrade(request, socket, head, (ws) => {
-      const session = activeSessions.get(token);
       ws.username = session.username;
+      ws.role = session.role;
+      ws.sessionId = session.id;
+      ws.ip = ip;
       wss.emit('connection', ws, request);
     });
   }
@@ -848,6 +1157,9 @@ httpServer.on('upgrade', (request, socket, head) => {
   if (apiUser) {
     return wss.handleUpgrade(request, socket, head, (ws) => {
       ws.username = apiUser.username;
+      ws.role = apiUser.role;
+      ws.sessionId = null;
+      ws.ip = ip;
       wss.emit('connection', ws, request);
     });
   }
@@ -864,6 +1176,13 @@ wss.on('connection', (ws) => {
   console.log('UI client connected. Total:', uiClients.size);
 
   let currentSubscribedAgent = null;
+  let termLineBuf = '';
+  const wsAuditReq = () => ({
+    user: { username: ws.username || 'anonymous', role: ws.role || '' },
+    auditIp: ws.ip || 'unknown'
+  });
+
+  if (ws.sessionId) broadcastToUI({ type: 'sessions_update' });
 
   ws.on('message', (message) => {
     try {
@@ -907,6 +1226,21 @@ wss.on('connection', (ws) => {
         const agent = activeAgents.get(agentId);
         if (agent) {
           sendTCPPacket(agent.socket, 2, data); // Type 2 = TERM_DATA
+          // Registro de comandos escritos en la consola (linea completa)
+          termLineBuf += typeof data === 'string' ? data : String(data || '');
+          if (termLineBuf.length > 4000) termLineBuf = termLineBuf.slice(-2000);
+          const lines = termLineBuf.split(/[\r\n]+/);
+          termLineBuf = lines.pop() || '';
+          lines.forEach(rawLine => {
+            const clean = rawLine
+              .replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '')
+              .replace(/\x1b\][^\x07]*\x07/g, '')
+              .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+              .trim();
+            if (clean) {
+              audit(wsAuditReq(), 'console_command', { agent: agentId, target: agentId, detail: clean });
+            }
+          });
         }
       }
 
@@ -945,6 +1279,23 @@ wss.on('connection', (ws) => {
         if (agent) {
           const payload = JSON.stringify({ type: 'file_op', op, path, reqId, ...extra });
           sendTCPPacket(agent.socket, 1, payload); // Type 1 = JSON Control Message
+          if (op === 'write_text') {
+            audit(wsAuditReq(), 'file_edit', {
+              agent: agentId,
+              target: path,
+              detail: 'contenido: ' + String(extra.content || '').length + ' chars'
+            });
+          } else if (op === 'upload_chunk') {
+            audit(wsAuditReq(), 'file_edit', {
+              agent: agentId,
+              target: path,
+              detail: 'upload_chunk' + (extra.chunkIndex !== undefined ? ' #' + extra.chunkIndex : '')
+            });
+          } else if (op === 'mkdir') {
+            audit(wsAuditReq(), 'file_mkdir', { agent: agentId, target: path });
+          } else if (op === 'delete') {
+            audit(wsAuditReq(), 'file_delete', { agent: agentId, target: path });
+          }
         } else {
           ws.send(JSON.stringify({ type: 'file_op_res', reqId, success: false, error: 'Agent is offline' }));
         }
@@ -959,6 +1310,14 @@ wss.on('connection', (ws) => {
         const agent = activeAgents.get(agentId);
         if (agent) {
           sendTCPPacket(agent.socket, 1, JSON.stringify({ type: 'tmux_op', reqId, ...extra }));
+          const tmuxAction = extra.action;
+          if (['send', 'start', 'stop', 'restart', 'kill'].includes(tmuxAction)) {
+            audit(wsAuditReq(), 'tmux_' + tmuxAction, {
+              agent: agentId,
+              target: String(extra.session || extra.name || ''),
+              detail: tmuxAction === 'send' ? String(extra.command || '') : ''
+            });
+          }
         } else {
           ws.send(JSON.stringify({ type: 'tmux_op_res', reqId, success: false, error: 'Agent is offline' }));
         }
@@ -975,6 +1334,7 @@ wss.on('connection', (ws) => {
       unsubscribeAgent(currentSubscribedAgent, ws);
     }
     console.log('UI client disconnected. Total:', uiClients.size);
+    if (ws.sessionId) broadcastToUI({ type: 'sessions_update' });
   });
 });
 
@@ -1177,7 +1537,8 @@ const tcpServer = net.createServer((socket) => {
 const createGameServersApi = require('./game_servers_api');
 app.use('/api/game-servers', requireAuth, createGameServersApi({
   getAgent: (id) => activeAgents.get(id),
-  agentRequest
+  agentRequest,
+  audit
 }));
 // --------------------------------
 

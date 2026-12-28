@@ -390,7 +390,62 @@ const I18N = {
     'appearance.list': 'Lista',
     'appearance.language': 'Idioma',
     'appearance.note': 'Tus preferencias se guardan en tu usuario y se aplican en cualquier dispositivo donde inicies sesión.',
-    'appearance.serverError': 'Se aplicó en este dispositivo, pero no se pudo guardar en tu usuario.'
+    'appearance.serverError': 'Se aplicó en este dispositivo, pero no se pudo guardar en tu usuario.',
+
+    'presence.fabTitle': 'Usuarios activos e historial',
+    'presence.title': 'Usuarios activos',
+    'presence.tabActive': 'Activos',
+    'presence.tabHistory': 'Historial',
+    'presence.refresh': 'Actualizar',
+    'presence.allActions': 'Todas las acciones',
+    'presence.searchPlaceholder': 'Buscar usuario, detalle o IP...',
+    'presence.loading': 'Cargando...',
+    'presence.noSessions': 'No hay sesiones activas.',
+    'presence.noAudit': 'No hay registros para estos filtros.',
+    'presence.online': 'En línea',
+    'presence.offline': 'Sin conexión',
+    'presence.current': 'Vos',
+    'presence.connectedSince': 'Conectado {time}',
+    'presence.lastSeen': 'Última actividad: {time}',
+    'presence.sessionsCount': '{count} sesiones activas',
+    'presence.ip': 'IP: {ip}',
+    'presence.revoke': 'Cerrar sesión',
+    'presence.revokeConfirm': '¿Cerrar la sesión de {name}? Se va a desconectar al instante.',
+    'presence.revokeError': 'No se pudo cerrar la sesión: ',
+    'presence.loadError': 'No se pudo cargar: ',
+    'presence.justNow': 'recién',
+    'presence.minutesAgo': 'hace {n} min',
+    'presence.hoursAgo': 'hace {n} h',
+    'presence.daysAgo': 'hace {n} días',
+
+    'audit.action.login': 'Inicio de sesión',
+    'audit.action.login_failed': 'Intento fallido',
+    'audit.action.logout': 'Cierre de sesión',
+    'audit.action.session_revoked': 'Sesión cerrada',
+    'audit.action.console_command': 'Comando de consola',
+    'audit.action.file_edit': 'Archivo editado',
+    'audit.action.file_mkdir': 'Carpeta creada',
+    'audit.action.file_delete': 'Archivo eliminado',
+    'audit.action.file_download': 'Archivo descargado',
+    'audit.action.file_upload': 'Archivo subido',
+    'audit.action.agent_added': 'Servidor agregado',
+    'audit.action.agent_deleted': 'Servidor eliminado',
+    'audit.action.agents_update_all': 'Actualizar agentes',
+    'audit.action.quick_buttons_updated': 'Botones rápidos',
+    'audit.action.preferences_updated': 'Preferencias',
+    'audit.action.user_created': 'Usuario creado',
+    'audit.action.user_updated': 'Usuario editado',
+    'audit.action.user_deleted': 'Usuario eliminado',
+    'audit.action.apikey_created': 'API key creada',
+    'audit.action.apikey_revoked': 'API key revocada',
+    'audit.action.tmux_send': 'Comando tmux',
+    'audit.action.tmux_start': 'Iniciar tmux',
+    'audit.action.tmux_stop': 'Detener tmux',
+    'audit.action.tmux_restart': 'Reiniciar tmux',
+    'audit.action.tmux_kill': 'Cerrar tmux',
+    'audit.action.game_servers_updated': 'Servicios configurados',
+    'audit.action.game_server_action': 'Acción en servicio',
+    'audit.action.game_server_deleted': 'Servicio eliminado'
   },
   en: {
     'app.title': 'Termux Hub - Control Panel',
@@ -644,7 +699,62 @@ const I18N = {
     'appearance.list': 'List',
     'appearance.language': 'Language',
     'appearance.note': 'Your preferences are saved to your user and applied on any device where you sign in.',
-    'appearance.serverError': 'Applied on this device, but it could not be saved to your user.'
+    'appearance.serverError': 'Applied on this device, but it could not be saved to your user.',
+
+    'presence.fabTitle': 'Active users and history',
+    'presence.title': 'Active users',
+    'presence.tabActive': 'Active',
+    'presence.tabHistory': 'History',
+    'presence.refresh': 'Refresh',
+    'presence.allActions': 'All actions',
+    'presence.searchPlaceholder': 'Search user, detail or IP...',
+    'presence.loading': 'Loading...',
+    'presence.noSessions': 'No active sessions.',
+    'presence.noAudit': 'No entries match these filters.',
+    'presence.online': 'Online',
+    'presence.offline': 'Offline',
+    'presence.current': 'You',
+    'presence.connectedSince': 'Connected {time}',
+    'presence.lastSeen': 'Last activity: {time}',
+    'presence.sessionsCount': '{count} active sessions',
+    'presence.ip': 'IP: {ip}',
+    'presence.revoke': 'End session',
+    'presence.revokeConfirm': 'End {name}\'s session? They will be disconnected immediately.',
+    'presence.revokeError': 'Could not end the session: ',
+    'presence.loadError': 'Could not load: ',
+    'presence.justNow': 'just now',
+    'presence.minutesAgo': '{n} min ago',
+    'presence.hoursAgo': '{n} h ago',
+    'presence.daysAgo': '{n} days ago',
+
+    'audit.action.login': 'Sign in',
+    'audit.action.login_failed': 'Failed sign in',
+    'audit.action.logout': 'Sign out',
+    'audit.action.session_revoked': 'Session ended',
+    'audit.action.console_command': 'Console command',
+    'audit.action.file_edit': 'File edited',
+    'audit.action.file_mkdir': 'Folder created',
+    'audit.action.file_delete': 'File deleted',
+    'audit.action.file_download': 'File downloaded',
+    'audit.action.file_upload': 'File uploaded',
+    'audit.action.agent_added': 'Server added',
+    'audit.action.agent_deleted': 'Server deleted',
+    'audit.action.agents_update_all': 'Update agents',
+    'audit.action.quick_buttons_updated': 'Quick buttons',
+    'audit.action.preferences_updated': 'Preferences',
+    'audit.action.user_created': 'User created',
+    'audit.action.user_updated': 'User updated',
+    'audit.action.user_deleted': 'User deleted',
+    'audit.action.apikey_created': 'API key created',
+    'audit.action.apikey_revoked': 'API key revoked',
+    'audit.action.tmux_send': 'Tmux command',
+    'audit.action.tmux_start': 'Tmux start',
+    'audit.action.tmux_stop': 'Tmux stop',
+    'audit.action.tmux_restart': 'Tmux restart',
+    'audit.action.tmux_kill': 'Tmux kill',
+    'audit.action.game_servers_updated': 'Services configured',
+    'audit.action.game_server_action': 'Service action',
+    'audit.action.game_server_deleted': 'Service deleted'
   }
 };
 
@@ -735,6 +845,9 @@ function applyTranslations() {
   updateDynamicLanguage();
   if (typeof window.refreshGameServersLanguage === 'function') {
     window.refreshGameServersLanguage();
+  }
+  if (typeof refreshActiveUsersLanguage === 'function') {
+    refreshActiveUsersLanguage();
   }
 }
 
@@ -836,6 +949,332 @@ function closeAppearanceModal() {
   });
 })();
 
+// ==========================================
+// USUARIOS ACTIVOS E HISTORIAL (drawer derecho)
+// ==========================================
+const btnActiveUsers = document.getElementById('btn-active-users');
+const activeUsersBadge = document.getElementById('active-users-badge');
+const activeUsersOverlay = document.getElementById('active-users-overlay');
+const activeUsersDrawer = document.getElementById('active-users-drawer');
+const btnCloseActiveUsers = document.getElementById('btn-close-active-users');
+const auTabButtons = document.querySelectorAll('.au-tab[data-au-tab]');
+const auTabHistory = document.getElementById('au-tab-history');
+const auPaneActive = document.getElementById('au-pane-active');
+const auPaneHistory = document.getElementById('au-pane-history');
+const auSessionsList = document.getElementById('au-sessions-list');
+const auAuditList = document.getElementById('au-audit-list');
+const auActiveCount = document.getElementById('au-active-count');
+const auFilterAction = document.getElementById('au-filter-action');
+const auFilterText = document.getElementById('au-filter-text');
+const btnRefreshSessions = document.getElementById('btn-refresh-sessions');
+const btnRefreshAudit = document.getElementById('btn-refresh-audit');
+
+const AU_KNOWN_ACTIONS = [
+  'login', 'login_failed', 'logout', 'session_revoked',
+  'console_command', 'file_edit', 'file_mkdir', 'file_delete', 'file_download', 'file_upload',
+  'agent_added', 'agent_deleted', 'agents_update_all', 'quick_buttons_updated', 'preferences_updated',
+  'user_created', 'user_updated', 'user_deleted', 'apikey_created', 'apikey_revoked',
+  'tmux_send', 'tmux_start', 'tmux_stop', 'tmux_restart', 'tmux_kill',
+  'game_servers_updated', 'game_server_action', 'game_server_deleted'
+];
+
+let activeUsersDrawerOpen = false;
+let auCurrentTab = 'active';
+let auRefreshTimer = null;
+let auSessionsData = [];
+let auSessionsLoaded = false;
+let auAuditEntries = [];
+let auAuditLoaded = false;
+let auAuditDebounce = null;
+
+function auIsAdmin() {
+  return localStorage.getItem('role') === 'admin';
+}
+
+function auLangLocale() {
+  return userPreferences.language === 'en' ? 'en-US' : 'es-AR';
+}
+
+function auFormatDateTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '-';
+  try {
+    return d.toLocaleString(auLangLocale(), { dateStyle: 'short', timeStyle: 'medium' });
+  } catch (e) {
+    return d.toLocaleString();
+  }
+}
+
+function auFormatTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '-';
+  const diffMs = Date.now() - d.getTime();
+  if (diffMs < 60000) return t('presence.justNow');
+  const min = Math.floor(diffMs / 60000);
+  if (min < 60) return t('presence.minutesAgo', { n: min });
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) return t('presence.hoursAgo', { n: hrs });
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return t('presence.daysAgo', { n: days });
+  return auFormatDateTime(iso);
+}
+
+function auditActionLabel(action) {
+  const key = 'audit.action.' + action;
+  const label = t(key);
+  return label === key ? (action || '') : label;
+}
+
+function setActiveUsersBadge(count) {
+  if (!activeUsersBadge) return;
+  if (count > 0) {
+    activeUsersBadge.textContent = count > 99 ? '99+' : String(count);
+    activeUsersBadge.classList.remove('hidden');
+  } else {
+    activeUsersBadge.classList.add('hidden');
+  }
+}
+
+function renderActiveSessions() {
+  if (!auSessionsList) return;
+  if (auActiveCount) auActiveCount.textContent = t('presence.sessionsCount', { count: auSessionsData.length });
+  if (!auSessionsData.length) {
+    auSessionsList.innerHTML = `<div class="au-empty">${escapeHtmlText(t('presence.noSessions'))}</div>`;
+    return;
+  }
+  const isAdmin = auIsAdmin();
+  const myUsername = String(localStorage.getItem('username') || '').toLowerCase();
+  auSessionsList.innerHTML = '';
+  auSessionsData.forEach(s => {
+    const card = document.createElement('div');
+    card.className = 'au-session-card' + (s.online ? ' is-online' : '') + (s.current ? ' is-current' : '');
+    const sameUser = String(s.username || '').toLowerCase() === myUsername;
+    const canRevoke = (isAdmin || sameUser) && !s.current;
+    const roleLabel = s.role === 'admin' ? t('roles.admin') : (s.role === 'user' ? t('roles.user') : (s.role || ''));
+    const createdTitle = escapeHtmlText(auFormatDateTime(s.createdAt));
+    const seenTitle = escapeHtmlText(auFormatDateTime(s.lastSeen));
+    card.innerHTML = `
+      <div class="au-session-top">
+        <div class="au-session-user">
+          <span class="au-dot ${s.online ? 'online' : ''}"></span>
+          <strong>${escapeHtmlText(s.username)}</strong>
+          <span class="au-role-chip ${s.role === 'admin' ? 'admin' : ''}">${escapeHtmlText(roleLabel)}</span>
+          ${s.current ? `<span class="au-you-chip">${escapeHtmlText(t('presence.current'))}</span>` : ''}
+        </div>
+        <span class="au-session-status">${escapeHtmlText(s.online ? t('presence.online') : t('presence.offline'))}</span>
+      </div>
+      <div class="au-session-meta">
+        <span title="${createdTitle}">${escapeHtmlText(t('presence.connectedSince', { time: auFormatTime(s.createdAt) }))}</span>
+        <span title="${seenTitle}">${escapeHtmlText(t('presence.lastSeen', { time: auFormatTime(s.lastSeen) }))}</span>
+        ${isAdmin && s.ip ? `<span>${escapeHtmlText(t('presence.ip', { ip: s.ip }))}</span>` : ''}
+      </div>
+      ${canRevoke ? `<div class="au-session-actions"><button class="btn-small btn-danger au-revoke-btn" type="button"><i class="fa-solid fa-power-off"></i> ${escapeHtmlText(t('presence.revoke'))}</button></div>` : ''}
+    `;
+    const revokeBtn = card.querySelector('.au-revoke-btn');
+    if (revokeBtn) {
+      revokeBtn.addEventListener('click', async () => {
+        if (!confirm(t('presence.revokeConfirm', { name: s.username }))) return;
+        revokeBtn.disabled = true;
+        try {
+          const res = await apiFetch('/api/sessions/' + encodeURIComponent(s.id), { method: 'DELETE' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.success === false) throw new Error(data.error || ('HTTP ' + res.status));
+          await loadActiveSessions({ silent: true });
+        } catch (err) {
+          alert(t('presence.revokeError') + err.message);
+          revokeBtn.disabled = false;
+        }
+      });
+    }
+    auSessionsList.appendChild(card);
+  });
+}
+
+async function loadActiveSessions(opts = {}) {
+  if (!localStorage.getItem('token')) return;
+  if (auSessionsList && (!auSessionsLoaded || !opts.silent)) {
+    auSessionsList.innerHTML = `<div class="au-empty"><i class="fa-solid fa-spinner fa-spin"></i> ${escapeHtmlText(t('presence.loading'))}</div>`;
+  }
+  try {
+    const res = await apiFetch('/api/sessions/active');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    auSessionsData = Array.isArray(data.sessions) ? data.sessions : [];
+    auSessionsLoaded = true;
+    setActiveUsersBadge(auSessionsData.length);
+    renderActiveSessions();
+  } catch (err) {
+    if (auSessionsList && !auSessionsLoaded) {
+      auSessionsList.innerHTML = `<div class="au-empty au-error">${escapeHtmlText(t('presence.loadError'))}${escapeHtmlText(err.message)}</div>`;
+    }
+  }
+}
+
+function renderAuditActionsFilter(extraActions, selected) {
+  if (!auFilterAction) return;
+  const current = selected !== undefined ? selected : auFilterAction.value;
+  const set = new Set(AU_KNOWN_ACTIONS);
+  (extraActions || []).forEach(a => { if (a) set.add(a); });
+  if (current) set.add(current);
+  const actions = Array.from(set).sort((a, b) => auditActionLabel(a).localeCompare(auditActionLabel(b)));
+  auFilterAction.innerHTML = '';
+  const allOpt = document.createElement('option');
+  allOpt.value = '';
+  allOpt.textContent = t('presence.allActions');
+  auFilterAction.appendChild(allOpt);
+  actions.forEach(a => {
+    const opt = document.createElement('option');
+    opt.value = a;
+    opt.textContent = auditActionLabel(a);
+    auFilterAction.appendChild(opt);
+  });
+  auFilterAction.value = current || '';
+}
+
+function renderAuditLog() {
+  if (!auAuditList) return;
+  if (!auAuditEntries.length) {
+    auAuditList.innerHTML = `<div class="au-empty">${escapeHtmlText(t('presence.noAudit'))}</div>`;
+    return;
+  }
+  auAuditList.innerHTML = '';
+  auAuditEntries.forEach(e => {
+    const item = document.createElement('div');
+    item.className = 'au-audit-item';
+    const whoParts = [];
+    if (e.username) whoParts.push(e.username);
+    if (e.role) whoParts.push(e.role);
+    if (e.agent) whoParts.push('→ ' + e.agent);
+    if (e.ip) whoParts.push(e.ip);
+    const detailParts = [];
+    if (e.target) detailParts.push(e.target);
+    if (e.detail) detailParts.push(e.detail);
+    item.innerHTML = `
+      <div class="au-audit-top">
+        <span class="au-audit-action">${escapeHtmlText(auditActionLabel(e.action))}</span>
+        <span class="au-audit-time" title="${escapeHtmlText(auFormatDateTime(e.ts))}">${escapeHtmlText(auFormatTime(e.ts))}</span>
+      </div>
+      <div class="au-audit-who">${escapeHtmlText(whoParts.join(' · '))}</div>
+      ${detailParts.length ? `<div class="au-audit-detail">${escapeHtmlText(detailParts.join(' — '))}</div>` : ''}
+    `;
+    auAuditList.appendChild(item);
+  });
+}
+
+async function loadAuditLog(opts = {}) {
+  if (!auIsAdmin() || !localStorage.getItem('token')) return;
+  if (auAuditList && (!auAuditLoaded || !opts.silent)) {
+    auAuditList.innerHTML = `<div class="au-empty"><i class="fa-solid fa-spinner fa-spin"></i> ${escapeHtmlText(t('presence.loading'))}</div>`;
+  }
+  try {
+    const params = new URLSearchParams();
+    params.set('limit', '150');
+    const action = auFilterAction ? auFilterAction.value : '';
+    const q = auFilterText ? auFilterText.value.trim() : '';
+    if (action) params.set('action', action);
+    if (q) params.set('q', q);
+    const res = await apiFetch('/api/audit?' + params.toString());
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    auAuditEntries = Array.isArray(data.entries) ? data.entries : [];
+    auAuditLoaded = true;
+    renderAuditActionsFilter(Array.isArray(data.actions) ? data.actions : [], action);
+    renderAuditLog();
+  } catch (err) {
+    if (auAuditList) {
+      auAuditList.innerHTML = `<div class="au-empty au-error">${escapeHtmlText(t('presence.loadError'))}${escapeHtmlText(err.message)}</div>`;
+    }
+  }
+}
+
+function setActiveUsersTab(tab) {
+  if (tab === 'history' && !auIsAdmin()) tab = 'active';
+  auCurrentTab = tab === 'history' ? 'history' : 'active';
+  auTabButtons.forEach(btn => {
+    const on = btn.getAttribute('data-au-tab') === auCurrentTab;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  if (auPaneActive) auPaneActive.classList.toggle('active', auCurrentTab === 'active');
+  if (auPaneHistory) auPaneHistory.classList.toggle('active', auCurrentTab === 'history');
+  loadActiveSessions({ silent: true });
+  if (auCurrentTab === 'history') loadAuditLog();
+}
+
+function openActiveUsersDrawer(tab) {
+  if (!localStorage.getItem('token')) return;
+  activeUsersDrawerOpen = true;
+  if (activeUsersDrawer) {
+    activeUsersDrawer.classList.add('open');
+    activeUsersDrawer.setAttribute('aria-hidden', 'false');
+  }
+  if (activeUsersOverlay) activeUsersOverlay.classList.remove('hidden');
+  if (btnActiveUsers) btnActiveUsers.classList.add('active');
+  setActiveUsersTab(tab || auCurrentTab || 'active');
+  if (auRefreshTimer) clearInterval(auRefreshTimer);
+  auRefreshTimer = setInterval(() => {
+    if (!activeUsersDrawerOpen || !localStorage.getItem('token')) return;
+    loadActiveSessions({ silent: true });
+    if (auCurrentTab === 'history' && auIsAdmin()) {
+      const ae = document.activeElement;
+      if (!(ae && (ae.id === 'au-filter-text' || ae.id === 'au-filter-action'))) {
+        loadAuditLog({ silent: true });
+      }
+    }
+  }, 10000);
+}
+
+function closeActiveUsersDrawer() {
+  activeUsersDrawerOpen = false;
+  if (activeUsersDrawer) {
+    activeUsersDrawer.classList.remove('open');
+    activeUsersDrawer.setAttribute('aria-hidden', 'true');
+  }
+  if (activeUsersOverlay) activeUsersOverlay.classList.add('hidden');
+  if (btnActiveUsers) btnActiveUsers.classList.remove('active');
+  if (auRefreshTimer) {
+    clearInterval(auRefreshTimer);
+    auRefreshTimer = null;
+  }
+}
+
+function refreshActiveUsersLanguage() {
+  if (auSessionsLoaded) renderActiveSessions();
+  if (auFilterAction) {
+    Array.from(auFilterAction.options).forEach(opt => {
+      opt.textContent = opt.value ? auditActionLabel(opt.value) : t('presence.allActions');
+    });
+  }
+  if (auAuditLoaded) renderAuditLog();
+}
+
+if (btnActiveUsers) {
+  btnActiveUsers.addEventListener('click', () => {
+    if (activeUsersDrawerOpen) closeActiveUsersDrawer();
+    else openActiveUsersDrawer();
+  });
+}
+if (btnCloseActiveUsers) btnCloseActiveUsers.addEventListener('click', closeActiveUsersDrawer);
+if (activeUsersOverlay) activeUsersOverlay.addEventListener('click', closeActiveUsersDrawer);
+auTabButtons.forEach(btn => {
+  btn.addEventListener('click', () => setActiveUsersTab(btn.getAttribute('data-au-tab')));
+});
+if (btnRefreshSessions) btnRefreshSessions.addEventListener('click', () => loadActiveSessions());
+if (btnRefreshAudit) btnRefreshAudit.addEventListener('click', () => loadAuditLog());
+if (auFilterAction) auFilterAction.addEventListener('change', () => loadAuditLog());
+if (auFilterText) {
+  auFilterText.addEventListener('input', () => {
+    if (auAuditDebounce) clearTimeout(auAuditDebounce);
+    auAuditDebounce = setTimeout(() => {
+      auAuditDebounce = null;
+      loadAuditLog();
+    }, 350);
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && activeUsersDrawerOpen) closeActiveUsersDrawer();
+});
+
 // Aplicar preferencias locales (cache) apenas arranca la app
 applyPreferences(readStoredPreferences());
 
@@ -877,7 +1316,16 @@ loginForm.addEventListener('submit', async (e) => {
   }
 });
 
-btnLogout.addEventListener('click', () => {
+btnLogout.addEventListener('click', async () => {
+  const token = localStorage.getItem('token');
+  if (token) {
+    try {
+      await fetch('/api/logout', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+    } catch (e) { /* el logout local sigue igual */ }
+  }
   localStorage.removeItem('token');
   localStorage.removeItem('username');
   localStorage.removeItem('role');
@@ -892,10 +1340,12 @@ function showLoginError(msg) {
 function showApp() {
   loginContainer.classList.add('hidden');
   appContainer.classList.remove('hidden');
+  if (btnActiveUsers) btnActiveUsers.classList.remove('hidden');
   applyRoleRestrictions();
   initWebSocket();
   loadServers();
   syncPreferencesFromServer();
+  loadActiveSessions({ silent: true });
 }
 
 function applyRoleRestrictions() {
@@ -909,6 +1359,15 @@ function applyRoleRestrictions() {
   if (btnUpdateAll) {
     if (isAdmin) btnUpdateAll.classList.remove('hidden');
     else btnUpdateAll.classList.add('hidden');
+  }
+  if (btnActiveUsers) btnActiveUsers.classList.remove('hidden');
+  if (auTabHistory) {
+    if (isAdmin) {
+      auTabHistory.classList.remove('hidden');
+    } else {
+      auTabHistory.classList.add('hidden');
+      if (auCurrentTab === 'history') setActiveUsersTab('active');
+    }
   }
 
   if (role === 'viewer') {
@@ -939,6 +1398,7 @@ function applyRoleRestrictions() {
 
 // WebSocket Setup
 function initWebSocket() {
+  if (!localStorage.getItem('token')) return;
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const token = localStorage.getItem('token');
   const wsUrl = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token || '')}`;
@@ -993,12 +1453,24 @@ function initWebSocket() {
         }
       }
 
+      else if (msg.type === 'sessions_update') {
+        if (localStorage.getItem('token')) loadActiveSessions({ silent: true });
+      }
+
     } catch (err) {
       console.error('Error handling WebSocket message:', err);
     }
   };
 
-  ws.onclose = () => {
+  ws.onclose = (ev) => {
+    if (ev && (ev.code === 4401 || ev.code === 4403)) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('username');
+      localStorage.removeItem('role');
+      location.reload();
+      return;
+    }
+    if (!localStorage.getItem('token')) return;
     console.log('WebSocket connection closed, reconnecting...');
     setTimeout(initWebSocket, 2000);
   };
