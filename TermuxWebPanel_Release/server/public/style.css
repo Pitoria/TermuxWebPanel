@@ -1576,17 +1576,30 @@ html[data-servers-view="list"] .server-card .card-stat-item {
 }
 
 @media (max-width: 768px) {
+  html[data-servers-view="list"] .dashboard-grid {
+    gap: 10px;
+  }
   html[data-servers-view="list"] .server-card {
     flex-direction: column;
     align-items: stretch;
+    padding: 14px 16px;
+    gap: 10px;
+  }
+  html[data-servers-view="list"] .server-card .card-header {
+    flex: 0 0 auto;
+    justify-content: space-between;
+    min-width: 0;
   }
   html[data-servers-view="list"] .server-card .card-meta {
-    flex-direction: column;
-    gap: 4px;
+    flex: 0 0 auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 14px;
   }
   html[data-servers-view="list"] .server-card .card-stats {
     flex: none;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
   }
 }
 
