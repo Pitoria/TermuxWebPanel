@@ -54,6 +54,18 @@ Notas:
 - Es idempotente: volver a correrlo actualiza el código y conserva usuarios, servidores y configs (backup del código anterior en `backups/update_*`, se guardan los últimos 5).
 - Activa `termux-wake-lock` y crea `~/.termux/boot/twp-autostart.sh` para reiniciar solo al prender el celular (requiere instalar **Termux:Boot** desde F-Droid y abrirlo una vez).
 - Usa los puertos `3000` (panel) y `3001` (agentes TCP) por defecto; se pueden cambiar con `TWP_HTTP_PORT` / `TWP_TCP_PORT` antes de instalar.
+- **Si falla la instalación de dependencias** (típico error `Failed to fetch ...` o timeout contra `mirrors.hust.edu.cn`), es el mirror de Termux. Corré `termux-change-mirror`, elegí un mirror que no sea de China (por ej. el de Termux/Cloudflare o Grimler), después `pkg update -y` y volvé a correr el mismo comando de instalación. El instalador reintenta una vez y no toca nada si falla.
+
+Requisitos y recomendaciones Android:
+- **Android 7.0 o superior** (es lo que soporta Termux actual desde F-Droid/GitHub; Android 5/6 está discontinuado).
+- Instalá Termux y Termux:Boot **desde F-Droid o GitHub**, nunca desde Play Store.
+- Desactivá la optimización de batería / "Uso en segundo plano: sin restricciones" para Termux y Termux:Boot (y permití auto-inicio en marcas como Xiaomi, Motorola, Samsung o Huawei).
+- **Android 12+**: desactivá el *phantom process killer* o vas a ver cortes con `Process completed (signal 9)`:
+  - Android 14+: Ajustes → Sistema → Opciones de desarrollador → *Deshabilitar restricciones de procesos hijos*.
+  - Android 12L/13: `adb shell settings put global settings_enable_monitor_phantom_procs false`.
+  - Android 12: `adb shell device_config put activity_manager max_phantom_processes 2147483647`.
+  - Android 11 o anterior: no hace falta.
+- Con 1 GB de RAM alcanza para panel + agente; para Minecraft moderno en el mismo equipo se recomienda 64 bits y al menos 1–2 GB libres.
 
 ### 1. El Panel Web (Servidor Central)
 Necesitás tener instalado [Node.js](https://nodejs.org/) en la máquina que va a actuar de cerebro (puede ser tu PC local o un VPS en la nube).

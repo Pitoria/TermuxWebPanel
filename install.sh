@@ -72,11 +72,54 @@ command -v tmux >/dev/null 2>&1 || add_pkg tmux
 command -v curl >/dev/null 2>&1 || add_pkg curl
 command -v tar  >/dev/null 2>&1 || add_pkg tar
 
+missing_cmds() {
+  local miss=""
+  command -v node >/dev/null 2>&1 || miss="$miss node"
+  command -v npm  >/dev/null 2>&1 || miss="$miss npm"
+  if ! command -v python >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
+    miss="$miss python"
+  fi
+  command -v tmux >/dev/null 2>&1 || miss="$miss tmux"
+  command -v curl >/dev/null 2>&1 || miss="$miss curl"
+  command -v tar  >/dev/null 2>&1 || miss="$miss tar"
+  printf '%s' "$miss"
+}
+
 if [ "${#PKGS[@]}" -gt 0 ]; then
   if command -v pkg >/dev/null 2>&1 && [ "$SKIP_PKG" != "1" ]; then
     log "Instalando dependencias: ${PKGS[*]}"
     pkg update -y >/dev/null 2>&1 || true
-    pkg install -y "${PKGS[@]}" || fail "No se pudieron instalar las dependencias: ${PKGS[*]}"
+    PKG_OK=0
+    for intento in 1 2; do
+      if pkg install -y "${PKGS[@]}"; then
+        PKG_OK=1
+        break
+      fi
+      if [ "$intento" -lt 2 ]; then
+        warn "Fallo la instalacion de dependencias (intento $intento/2). Puede ser el mirror de Termux; reintentando..."
+        sleep 2 2>/dev/null || true
+        pkg update -y >/dev/null 2>&1 || true
+      fi
+    done
+    if [ "$PKG_OK" != "1" ]; then
+      MISSING="$(missing_cmds)"
+      if [ -z "$MISSING" ]; then
+        warn "pkg devolvio error pero las dependencias ya estan disponibles; continuo."
+      else
+        warn "No se pudieron instalar las dependencias: ${PKGS[*]}"
+        warn "Faltan:${MISSING}"
+        warn ""
+        warn "Casi siempre es el mirror de Termux que no responde (ej. mirrors.hust.edu.cn)."
+        warn "Solucion:"
+        warn "  1) Corre: termux-change-mirror"
+        warn "     Elegi un mirror que no sea de China (por ej. Termux/Cloudflare o Grimler)."
+        warn "  2) Corre: pkg update -y"
+        warn "  3) Volve a correr el mismo comando de instalacion."
+        warn ""
+        warn "No se modifico nada de tu instalacion; podes reintentar sin problema."
+        exit 1
+      fi
+    fi
   elif [ "$SKIP_PKG" = "1" ]; then
     warn "Faltan dependencias (${PKGS[*]}) pero TWP_SKIP_PKG=1; continuo igual."
   else
@@ -84,12 +127,11 @@ if [ "${#PKGS[@]}" -gt 0 ]; then
   fi
 fi
 
-command -v node >/dev/null 2>&1 || fail "node no esta instalado"
-command -v npm  >/dev/null 2>&1 || fail "npm no esta instalado"
+MISSING="$(missing_cmds)"
+if [ -n "$MISSING" ]; then
+  fail "Faltan comandos:${MISSING}. Instalalos con pkg (si falla, corre termux-change-mirror y pkg update -y)."
+fi
 PYTHON_BIN="$(command -v python 2>/dev/null || command -v python3 2>/dev/null || true)"
-[ -n "$PYTHON_BIN" ] || fail "python no esta instalado"
-command -v tmux >/dev/null 2>&1 || fail "tmux no esta instalado"
-command -v curl >/dev/null 2>&1 || fail "curl no esta instalado"
 
 node -e 'const m=Number(process.versions.node.split(".")[0]); process.exit(m>=18?0:1)' \
   || fail "Se requiere Node.js 18 o superior (instalado: $(node --version 2>/dev/null || echo desconocido))"
