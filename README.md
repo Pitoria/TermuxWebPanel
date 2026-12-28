@@ -27,6 +27,34 @@ Ideal para montar granjas de servidores, orquestar bots, administrar servidores 
 
 El sistema se compone de dos partes: El **Panel Web** (Node.js) y el **Agente** (Python).
 
+### ⚡ Instalación automática en Termux (todo-en-uno)
+
+La forma más rápida de dejar un celular/PC con Termux como panel + agente a la vez. Un solo comando instala dependencias, descarga el proyecto, genera la configuración, crea el primer agente, activa el acceso LAN y arranca todo en `tmux`:
+
+```bash
+pkg update -y && pkg install -y curl && curl -fsSL https://raw.githubusercontent.com/Pitoria/TermuxWebPanel/main/install.sh | bash
+```
+
+Al terminar muestra el link local, el link de la red WiFi (LAN), el usuario `admin` y la contraseña inicial generada (también queda en `server/admin-initial-password.txt`).
+
+Después queda disponible el comando `twp`:
+
+```bash
+twp status            # estado del panel, agente y links
+twp logs [panel|agent] [-f]
+twp restart [panel|agent]
+twp update            # actualiza al último main conservando datos y configs
+twp doctor            # diagnóstico completo
+twp password          # contraseña inicial de admin (si no la cambiaste)
+twp add-agent <host_panel> <agent_id> <token> [puerto_tcp]
+twp uninstall         # detiene y mueve la instalación a un backup
+```
+
+Notas:
+- Es idempotente: volver a correrlo actualiza el código y conserva usuarios, servidores y configs (backup del código anterior en `backups/update_*`, se guardan los últimos 5).
+- Activa `termux-wake-lock` y crea `~/.termux/boot/twp-autostart.sh` para reiniciar solo al prender el celular (requiere instalar **Termux:Boot** desde F-Droid y abrirlo una vez).
+- Usa los puertos `3000` (panel) y `3001` (agentes TCP) por defecto; se pueden cambiar con `TWP_HTTP_PORT` / `TWP_TCP_PORT` antes de instalar.
+
 ### 1. El Panel Web (Servidor Central)
 Necesitás tener instalado [Node.js](https://nodejs.org/) en la máquina que va a actuar de cerebro (puede ser tu PC local o un VPS en la nube).
 

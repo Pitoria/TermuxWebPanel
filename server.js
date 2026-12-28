@@ -1542,6 +1542,13 @@ app.use('/api/game-servers', requireAuth, createGameServersApi({
 }));
 // --------------------------------
 
+// Inicializar base de usuarios al arrancar: crea admin y contraseña inicial si no existe
+try {
+  loadUsers();
+} catch (err) {
+  console.error('Error inicializando base de usuarios:', err.message);
+}
+
 // Start listening
 httpServer.listen(HTTP_PORT, () => {
   console.log(`Web Panel HTTP Server running on http://localhost:${HTTP_PORT}`);

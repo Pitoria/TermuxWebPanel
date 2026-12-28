@@ -12,6 +12,9 @@ server/admin-initial-password.txt
 *.log
 *.bak*
 *.tmp
+backups/
+server/audit.jsonl
+server/audit.jsonl.*
 
 # Dependencias / caches
 node_modules/
