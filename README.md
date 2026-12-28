@@ -9,7 +9,7 @@ Ideal para montar granjas de servidores, orquestar bots, administrar servidores 
 
 ## ✨ Características Principales
 
-- **Multiplataforma:** El agente funciona de forma nativa en Linux, Windows, macOS y entornos Android (Termux). Detecta el sistema operativo y adapta la terminal automáticamente (`cmd.exe`, `/bin/bash`, etc.).
+- **Multiplataforma:** El panel, el agente, el instalador automático y el comando `twp` funcionan de forma nativa en Linux, Windows, macOS y Android (Termux). El agente detecta el sistema operativo y adapta la terminal automáticamente (`cmd.exe`, `/bin/bash`, etc.).
 - **Consola Interactiva Remota (PTY):** Terminal 100% funcional desde el navegador.
 - **Botones Rápidos (Quick Actions):** Creá macros y botones personalizados (ej. Iniciar/Detener servidor, ejecutar scripts) inyectables directamente en la terminal con un clic.
 - **Explorador de Archivos:** Navegá, editá, subí y eliminá archivos de tus dispositivos cómodamente desde la web. Las subidas y descargas se hacen a través del propio agente (`file_op`), sin exponer endpoints HTTP extra.
@@ -27,15 +27,29 @@ Ideal para montar granjas de servidores, orquestar bots, administrar servidores 
 
 El sistema se compone de dos partes: El **Panel Web** (Node.js) y el **Agente** (Python).
 
-### ⚡ Instalación automática en Termux (todo-en-uno)
+### ⚡ Instalación automática (todo-en-uno, multiplataforma)
 
-La forma más rápida de dejar un celular/PC con Termux como panel + agente a la vez. Un solo comando instala dependencias, descarga el proyecto, genera la configuración, crea el primer agente, activa el acceso LAN y arranca todo en `tmux`:
+El mismo instalador funciona en **Termux (F-Droid o GitHub), Linux, macOS y Windows**: verifica dependencias, descarga el proyecto, genera la configuración, crea el primer agente, activa el acceso LAN y deja panel + agente corriendo (en `tmux` si está disponible; si no, como procesos en segundo plano con archivos PID). Nació en Termux, pero no depende de Termux.
+
+**Termux / Linux / macOS:**
 
 ```bash
-pkg update -y && pkg install -y curl && curl -fsSL https://raw.githubusercontent.com/Pitoria/TermuxWebPanel/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Pitoria/TermuxWebPanel/main/install.sh | bash
 ```
 
-Al terminar muestra el link local, el link de la red WiFi (LAN), el usuario `admin` y la contraseña inicial generada (también queda en `server/admin-initial-password.txt`).
+- En **Termux** instala solo las dependencias que falten (`nodejs-lts`, `python`, `tar` y `tmux`) con `pkg`. Conviene correr antes `pkg update -y`.
+- En **Linux / macOS** necesitás Node.js 18+, npm y Python 3.7+ ya instalados; si falta algo el instalador te muestra el comando exacto para tu distribución (apt, dnf, pacman, zypper o brew).
+
+**Windows (PowerShell 5.1+ o 7+):**
+
+```powershell
+irm https://raw.githubusercontent.com/Pitoria/TermuxWebPanel/main/install.ps1 | iex
+```
+
+- Necesitás Node.js 18+ (`winget install OpenJS.NodeJS.LTS`) y Python 3.7+ (`winget install Python.Python.3.12`). Si falta alguno, te dice cómo instalarlo.
+- No hace falta tmux: los servicios quedan en segundo plano con `panel.pid` / `agent.pid`, y el instalador crea `twp.cmd` y agrega `twp` al PATH del usuario (en una terminal nueva ya podés escribir `twp`).
+
+Al terminar, en cualquier sistema operativo muestra el link local, el link de la red (LAN), el usuario `admin` y la contraseña inicial generada (también queda en `server/admin-initial-password.txt`).
 
 Después queda disponible el comando `twp`:
 
@@ -44,17 +58,18 @@ twp status            # estado del panel, agente y links
 twp logs [panel|agent] [-f]
 twp restart [panel|agent]
 twp update            # actualiza al último main conservando datos y configs
-twp doctor            # diagnóstico completo
+twp doctor            # diagnóstico completo (incluye tips de Android en Termux)
 twp password          # contraseña inicial de admin (si no la cambiaste)
-twp add-agent <host_panel> <agent_id> <token> [puerto_tcp]
+twp add-agent <host> <agent_id> <token> [puerto_tcp]
 twp uninstall         # detiene y mueve la instalación a un backup
 ```
 
 Notas:
 - Es idempotente: volver a correrlo actualiza el código y conserva usuarios, servidores y configs (backup del código anterior en `backups/update_*`, se guardan los últimos 5).
-- Activa `termux-wake-lock` y crea `~/.termux/boot/twp-autostart.sh` para reiniciar solo al prender el celular (requiere instalar **Termux:Boot** desde F-Droid y abrirlo una vez).
-- Usa los puertos `3000` (panel) y `3001` (agentes TCP) por defecto; se pueden cambiar con `TWP_HTTP_PORT` / `TWP_TCP_PORT` antes de instalar.
-- **Si falla la instalación de dependencias** (típico error `Failed to fetch ...` o timeout contra `mirrors.hust.edu.cn`), es el mirror de Termux. Corré `termux-change-mirror`, elegí un mirror que no sea de China (por ej. el de Termux/Cloudflare o Grimler), después `pkg update -y` y volvé a correr el mismo comando de instalación. El instalador reintenta una vez y no toca nada si falla.
+- Tanto el instalador (`install.js`) como `twp` están escritos en Node.js, así que se comportan igual en todos los sistemas. En Termux activa `termux-wake-lock` y crea `~/.termux/boot/twp-autostart.sh` para reiniciar solo al prender el celular (requiere instalar **Termux:Boot** desde F-Droid y abrirlo una vez).
+- Usa los puertos `3000` (panel) y `3001` (agentes TCP) por defecto; se pueden cambiar con `TWP_HTTP_PORT` / `TWP_TCP_PORT` antes de instalar. Si ya hay una instalación, respeta los puertos guardados en `twp.env`.
+- **Si falla la instalación de dependencias en Termux** (típico error `Failed to fetch ...` o timeout contra `mirrors.hust.edu.cn`), es el mirror de Termux. Corré `termux-change-repo` (en versiones viejas `termux-change-mirror`), elegí **Mirror group** (rotación) o un mirror que no sea de China (por ej. `packages-cf.termux.dev`), después `pkg update -y` y volvé a correr el mismo comando de instalación. El instalador reintenta una vez, y si no hay mirror elegido prueba automáticamente con el mirror oficial por defecto; si igual falla, no toca nada de tu instalación.
+- Si preferís no usar el script, más abajo están los pasos manuales para el panel y el agente.
 
 Requisitos y recomendaciones Android:
 - **Android 7.0 o superior** (es lo que soporta Termux actual desde F-Droid/GitHub; Android 5/6 está discontinuado).

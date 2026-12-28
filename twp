@@ -1,488 +1,805 @@
-#!/usr/bin/env bash
-# twp - administracion local de TermuxWebPanel
-# Instalado por install.sh (normalmente como symlink en $PREFIX/bin/twp)
+#!/usr/bin/env node
+// twp - administracion local de TermuxWebPanel
+// Funciona en Termux (Android), Linux, macOS y Windows (Node.js 18+).
+'use strict';
 
-set -u
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { spawn, spawnSync } = require('child_process');
 
-SELF="$0"
-if command -v readlink >/dev/null 2>&1; then
-  RESOLVED="$(readlink -f "$0" 2>/dev/null || true)"
-  [ -n "$RESOLVED" ] && SELF="$RESOLVED"
-fi
-SCRIPT_DIR="$(cd "$(dirname "$SELF")" && pwd)"
-TWP_DIR="${TWP_DIR:-$SCRIPT_DIR}"
+const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
 
-if [ -f "$TWP_DIR/twp.env" ]; then
-  # shellcheck disable=SC1090
-  . "$TWP_DIR/twp.env"
-fi
-HTTP_PORT="${HTTP_PORT:-3000}"
-TCP_PORT="${TCP_PORT:-3001}"
-PANEL_SESSION="${PANEL_SESSION:-panel}"
-AGENT_SESSION="${AGENT_SESSION:-agent}"
-BIN_DIR="${TWP_BIN_DIR:-${PREFIX:-$HOME/.local}/bin}"
-SRV_DIR="$TWP_DIR/server"
-AGENT_PY="$TWP_DIR/agent.py"
-AGENT_CFG="$TWP_DIR/config.json"
-NODE_BIN="$(command -v node 2>/dev/null || echo node)"
-PYTHON_BIN="$(command -v python 2>/dev/null || command -v python3 2>/dev/null || echo python)"
+function isTermux() {
+  if (process.platform === 'android') return true;
+  const prefix = process.env.PREFIX || '';
+  if (prefix.includes('com.termux')) return true;
+  try { return fs.existsSync('/data/data/com.termux/files/usr/bin/pkg'); } catch (e) { return false; }
+}
+const TERMUX = isTermux();
+const PREFIX = process.env.PREFIX || (TERMUX ? '/data/data/com.termux/files/usr' : '');
 
-if [ -t 1 ]; then
-  C_CYAN='\033[1;36m'; C_GREEN='\033[1;32m'; C_YELLOW='\033[1;33m'; C_RED='\033[1;31m'; C_RESET='\033[0m'
-else
-  C_CYAN=''; C_GREEN=''; C_YELLOW=''; C_RED=''; C_RESET=''
-fi
+let SELF = __filename;
+try { SELF = fs.realpathSync(__filename); } catch (e) {}
+const SCRIPT_DIR = path.dirname(SELF);
+const TWP_DIR = process.env.TWP_DIR ? path.resolve(process.env.TWP_DIR) : SCRIPT_DIR;
 
-log()  { printf "${C_CYAN}[twp]${C_RESET} %s\n" "$*"; }
-ok()   { printf "${C_GREEN}[twp]${C_RESET} %s\n" "$*"; }
-warn() { printf "${C_YELLOW}[twp]${C_RESET} %s\n" "$*" >&2; }
-fail() { printf "${C_RED}[twp] ERROR:${C_RESET} %s\n" "$*" >&2; exit 1; }
-
-is_agent_only() { [ -f "$TWP_DIR/.agent-only" ]; }
-
-require_install() {
-  if [ ! -d "$TWP_DIR" ] || { [ ! -f "$SRV_DIR/server.js" ] && [ ! -f "$AGENT_PY" ]; }; then
-    fail "No parece haber una instalacion en $TWP_DIR. Corre el instalador primero."
-  fi
+function readEnvFile(file) {
+  const out = {};
+  try {
+    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+      if (m) out[m[1]] = m[2].trim();
+    }
+  } catch (e) {}
+  return out;
 }
 
-is_panel_session() { tmux has-session -t "$PANEL_SESSION" 2>/dev/null; }
-is_agent_session()  { tmux has-session -t "$AGENT_SESSION" 2>/dev/null; }
+const ENV_CFG = readEnvFile(path.join(TWP_DIR, 'twp.env'));
+const HTTP_PORT = String(process.env.HTTP_PORT || process.env.TWP_HTTP_PORT || ENV_CFG.HTTP_PORT || 3000);
+const TCP_PORT = String(process.env.TCP_PORT || process.env.TWP_TCP_PORT || ENV_CFG.TCP_PORT || 3001);
+const PANEL_SESSION = process.env.PANEL_SESSION || process.env.TWP_PANEL_SESSION || ENV_CFG.PANEL_SESSION || 'panel';
+const AGENT_SESSION = process.env.AGENT_SESSION || process.env.TWP_AGENT_SESSION || ENV_CFG.AGENT_SESSION || 'agent';
+const BIN_DIR = process.env.TWP_BIN_DIR
+  ? path.resolve(process.env.TWP_BIN_DIR)
+  : (TERMUX ? path.join(PREFIX, 'bin') : path.join(os.homedir(), '.local', 'bin'));
+const SRV_DIR = path.join(TWP_DIR, 'server');
+const AGENT_PY = path.join(TWP_DIR, 'agent.py');
+const AGENT_CFG = path.join(TWP_DIR, 'config.json');
+const PANEL_LOG = path.join(TWP_DIR, 'panel.log');
+const AGENT_LOG = path.join(TWP_DIR, 'agent.log');
+const NO_TMUX = process.env.TWP_NO_TMUX === '1';
 
-http_code() {
-  local code
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$HTTP_PORT/" 2>/dev/null)" || true
-  [ -n "$code" ] || code="000"
-  printf '%s' "$code"
+const TTY = process.stdout.isTTY && !process.env.NO_COLOR && !IS_WIN;
+const C = TTY
+  ? { cyan: '\x1b[1;36m', green: '\x1b[1;32m', yellow: '\x1b[1;33m', red: '\x1b[1;31m', reset: '\x1b[0m' }
+  : { cyan: '', green: '', yellow: '', red: '', reset: '' };
+
+function log(msg)  { process.stdout.write(`${C.cyan}[twp]${C.reset} ${msg}\n`); }
+function ok(msg)   { process.stdout.write(`${C.green}[twp]${C.reset} ${msg}\n`); }
+function warn(msg) { process.stderr.write(`${C.yellow}[twp]${C.reset} ${msg}\n`); }
+function fail(msg) { process.stderr.write(`${C.red}[twp] ERROR:${C.reset} ${msg}\n`); process.exit(1); }
+
+function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+function sleepSync(ms) {
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (e) {}
 }
 
-detect_lan_ip() {
-  local ip=""
-  # Node es mas confiable que ip/ifconfig en Termux (Android bloquea netlink)
-  ip="$(node -e '
-const os = require("os");
-const ifs = os.networkInterfaces();
-const list = [];
-for (const [name, addrs] of Object.entries(ifs)) {
-  for (const a of addrs || []) {
-    if (a.family !== "IPv4" && a.family !== 4) continue;
-    if (a.internal || /^127\./.test(a.address)) continue;
-    if (/^(lo|tun|tap|rmnet|dummy|sit|ip6tnl)/i.test(name)) continue;
-    list.push({ name, address: a.address });
+function shQuote(s) { return `'${String(s).replace(/'/g, `'\\''`)}'`; }
+
+function whichSync(cmd) {
+  if (IS_WIN) {
+    const r = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', `where ${cmd}`], { encoding: 'utf8', timeout: 6000, windowsHide: true });
+    return r.status === 0 ? (r.stdout || '').split(/\r?\n/)[0].trim() : '';
+  }
+  const r = spawnSync('sh', ['-c', `command -v ${cmd}`], { encoding: 'utf8', timeout: 6000 });
+  return r.status === 0 ? (r.stdout || '').trim() : '';
+}
+
+function runOut(cmd, args, timeout) {
+  try {
+    const r = spawnSync(cmd, args || [], { encoding: 'utf8', timeout: timeout || 6000, windowsHide: true });
+    return ((r.stdout || '') + '').trim();
+  } catch (e) { return ''; }
+}
+
+function fileSize(file) {
+  try { return fs.statSync(file).size; } catch (e) { return 0; }
+}
+
+function tailLines(file, lines) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    const st = fs.fstatSync(fd);
+    const max = 256 * 1024;
+    const start = Math.max(0, st.size - max);
+    const len = st.size - start;
+    const buf = Buffer.alloc(len);
+    if (len > 0) fs.readSync(fd, buf, 0, len, start);
+    fs.closeSync(fd);
+    const all = buf.toString('utf8').replace(/\r\n/g, '\n').split('\n');
+    if (all.length && all[all.length - 1] === '') all.pop();
+    return all.slice(-lines).join('\n');
+  } catch (e) { return ''; }
+}
+
+function fmtBytes(n) {
+  if (!isFinite(n)) return '?';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let v = Number(n);
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+function isAgentOnly() { return fs.existsSync(path.join(TWP_DIR, '.agent-only')); }
+
+function requireInstall() {
+  if (!fs.existsSync(TWP_DIR) || (!fs.existsSync(path.join(SRV_DIR, 'server.js')) && !fs.existsSync(AGENT_PY))) {
+    fail(`No parece haber una instalacion en ${TWP_DIR}. Corre el instalador primero.`);
   }
 }
-const pref = list.find(x => /^(wlan|eth|ap|swlan|wifi)/i.test(x.name)) || list[0];
-process.stdout.write(pref ? pref.address : "");
-' 2>/dev/null || true)"
-  if [ -z "$ip" ] && command -v ifconfig >/dev/null 2>&1; then
-    ip="$(ifconfig 2>/dev/null | awk '
-      /^[A-Za-z0-9_.:-]+:?[ \t]/ { iface=$1; sub(/:$/,"",iface) }
-      /inet / { for(i=1;i<=NF;i++) if($i=="inet") { a=$(i+1); if (a !~ /^127\./ && iface !~ /^(lo|tun|tap|rmnet)/) { print a; exit } } }
-    ' || true)"
-  fi
-  [ -n "$ip" ] || ip="127.0.0.1"
-  printf '%s' "$ip"
+
+function httpCode() {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port: Number(HTTP_PORT), path: '/', timeout: 2000 }, (res) => {
+      res.resume();
+      resolve(res.statusCode || 0);
+    });
+    req.on('timeout', () => { req.destroy(); resolve(0); });
+    req.on('error', () => resolve(0));
+  });
 }
 
-start_panel() {
-  [ -f "$SRV_DIR/server.js" ] || fail "Falta $SRV_DIR/server.js"
-  if [ "$(http_code)" = "200" ]; then
-    echo "Panel ya esta respondiendo en http://localhost:$HTTP_PORT"
-    return 0
-  fi
-  if is_panel_session; then
-    local i
-    for i in 1 2 3 4 5 6; do
-      sleep 0.5 2>/dev/null || sleep 1
-      if [ "$(http_code)" = "200" ]; then
-        echo "Panel respondiendo en http://localhost:$HTTP_PORT"
-        return 0
-      fi
-    done
-    echo "La sesion tmux '$PANEL_SESSION' existe pero el panel no responde; reiniciandola..."
-    tmux kill-session -t "$PANEL_SESSION" 2>/dev/null || true
-    sleep 1
-  fi
-  command -v tmux >/dev/null 2>&1 || fail "tmux no esta instalado"
-  tmux new-session -d -s "$PANEL_SESSION" -c "$SRV_DIR" \
-    "HTTP_PORT='$HTTP_PORT' TCP_PORT='$TCP_PORT' '$NODE_BIN' server.js >> '$TWP_DIR/panel.log' 2>&1"
-  local i
-  for i in $(seq 1 30); do
-    if [ "$(http_code)" = "200" ]; then
-      echo "Panel iniciado en http://localhost:$HTTP_PORT"
-      return 0
-    fi
-    sleep 0.5 2>/dev/null || sleep 1
-  done
-  echo "El panel no respondio. Ultimas lineas de panel.log:" >&2
-  tail -n 20 "$TWP_DIR/panel.log" 2>/dev/null >&2 || true
-  return 1
+function detectLanIp() {
+  const nets = os.networkInterfaces();
+  const list = [];
+  for (const [name, addrs] of Object.entries(nets)) {
+    for (const a of addrs || []) {
+      if (a.family !== 'IPv4' && a.family !== 4) continue;
+      if (a.internal || /^127\./.test(a.address) || /^169\.254\./.test(a.address)) continue;
+      if (/^(lo|tun|tap|rmnet|dummy|sit|ip6tnl|utun|docker|veth|virbr|vmnet|vboxnet|zt|tailscale|wsl|vethernet|hyper-v|br-)/i.test(name)) continue;
+      list.push({ name, address: a.address });
+    }
+  }
+  const pref = list.find((x) => /^(wlan|wi-?fi|eth|en\d|en[opsx]|ap\d|swlan|wifi|ethernet)/i.test(x.name)) || list[0];
+  return pref ? pref.address : '127.0.0.1';
 }
 
-start_agent() {
-  [ -f "$AGENT_PY" ] || fail "Falta $AGENT_PY"
-  [ -f "$AGENT_CFG" ] || fail "Falta $AGENT_CFG (config del agente)"
-  if is_agent_session; then
-    echo "Agente ya esta corriendo en tmux '$AGENT_SESSION'"
-    return 0
-  fi
-  command -v tmux >/dev/null 2>&1 || fail "tmux no esta instalado"
-  tmux new-session -d -s "$AGENT_SESSION" -c "$TWP_DIR" \
-    "PYTHONUNBUFFERED=1 '$PYTHON_BIN' -u agent.py >> '$TWP_DIR/agent.log' 2>&1"
-  local i
-  for i in $(seq 1 16); do
-    sleep 0.5 2>/dev/null || sleep 1
-    if tail -n 6 "$TWP_DIR/agent.log" 2>/dev/null | grep -q "Autenticado con"; then
-      echo "Agente iniciado y conectado"
-      return 0
-    fi
-  done
-  if is_agent_session; then
-    echo "Agente iniciado (revisa la conexion con: twp logs agent)"
-    return 0
-  fi
-  echo "El agente no quedo corriendo. Ultimas lineas de agent.log:" >&2
-  tail -n 20 "$TWP_DIR/agent.log" 2>/dev/null >&2 || true
-  return 1
+// ---------- dependencias ----------
+function findPython() {
+  const cands = IS_WIN
+    ? [['python'], ['py', '-3'], ['python3']]
+    : [['python'], ['python3'], ['python3.12'], ['python3.11'], ['python3.10']];
+  const code = 'import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)';
+  for (const c of cands) {
+    const r = spawnSync(c[0], [...c.slice(1), '-c', code], { stdio: 'ignore', timeout: 6000, windowsHide: true });
+    if (r.status === 0) return { cmd: c[0], pre: c.slice(1) };
+  }
+  return null;
 }
 
-stop_panel() {
-  if is_panel_session; then
-    tmux kill-session -t "$PANEL_SESSION" 2>/dev/null || true
-    echo "Panel detenido"
-  else
-    echo "Panel no estaba corriendo"
-  fi
+function findNpm() {
+  if (IS_WIN) {
+    const r = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'npm --version'], { encoding: 'utf8', timeout: 8000, windowsHide: true });
+    return r.status === 0 ? 'npm' : null;
+  }
+  return whichSync('npm') ? 'npm' : null;
 }
 
-stop_agent() {
-  if is_agent_session; then
-    tmux kill-session -t "$AGENT_SESSION" 2>/dev/null || true
-    echo "Agente detenido"
-  else
-    echo "Agente no estaba corriendo"
-  fi
+let _tmuxAvail = null;
+function tmuxAvailable() {
+  if (IS_WIN) return false;
+  if (_tmuxAvail === null) {
+    const r = spawnSync('tmux', ['-V'], { stdio: 'ignore', timeout: 4000 });
+    _tmuxAvail = r.status === 0;
+  }
+  return _tmuxAvail;
 }
 
-cmd_start() {
-  require_install
-  if is_agent_only; then
-    start_agent
-    return $?
-  fi
-  start_panel || return 1
-  start_agent || true
+function useTmux() {
+  return tmuxAvailable() && !NO_TMUX;
 }
 
-cmd_stop() {
-  require_install
-  if is_agent_only; then
-    stop_agent
-    return 0
-  fi
-  stop_agent
-  stop_panel
+// ---------- procesos / tmux ----------
+function sessionFor(name) { return name === 'panel' ? PANEL_SESSION : AGENT_SESSION; }
+function pidFile(name) { return path.join(TWP_DIR, `${name}.pid`); }
+
+function readPid(name) {
+  try {
+    const n = parseInt(fs.readFileSync(pidFile(name), 'utf8').trim(), 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch (e) { return 0; }
 }
 
-cmd_restart() {
-  local what="${1:-all}"
-  require_install
-  if is_agent_only; then
-    case "$what" in
-      all|agent|"") stop_agent; start_agent ;;
-      panel) fail "Esta instalacion es solo-agente (no tiene panel local)" ;;
-      *) fail "Uso: twp restart [agent]" ;;
-    esac
-    return $?
-  fi
-  case "$what" in
-    panel)
-      stop_panel
-      sleep 1 2>/dev/null || true
-      start_panel
-      ;;
-    agent)
-      stop_agent
-      sleep 1 2>/dev/null || true
-      start_agent
-      ;;
-    all|"")
-      stop_agent
-      stop_panel
-      sleep 1 2>/dev/null || true
-      start_panel || return 1
-      start_agent || true
-      ;;
-    *)
-      fail "Uso: twp restart [panel|agent]"
-      ;;
-  esac
+function pidAlive(pid) {
+  if (!pid) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-cmd_status() {
-  require_install
-  local lan code last
-  lan="$(detect_lan_ip)"
-  echo "TermuxWebPanel"
-  echo "  Carpeta:      $TWP_DIR"
-  echo "  Modo:         $(is_agent_only && echo 'solo agente' || echo 'panel + agente')"
-  echo "  Panel local:  http://localhost:$HTTP_PORT"
-  echo "  Panel LAN:    http://$lan:$HTTP_PORT"
-  if is_panel_session; then
-    echo "  tmux panel:   activa ($PANEL_SESSION)"
-  else
-    echo "  tmux panel:   detenida ($PANEL_SESSION)"
-  fi
-  code="$(http_code)"
-  if [ "$code" = "200" ]; then
-    echo "  HTTP panel:   ${C_GREEN}OK (200)${C_RESET}"
-  else
-    echo "  HTTP panel:   ${C_YELLOW}$code${C_RESET}"
-  fi
-  if is_agent_session; then
-    echo "  tmux agente:  activa ($AGENT_SESSION)"
-  else
-    echo "  tmux agente:  detenida ($AGENT_SESSION)"
-  fi
-  last="$(tail -n 25 "$TWP_DIR/agent.log" 2>/dev/null | grep -E 'Autenticado|Error|ERROR|conect' | tail -n 1 || true)"
-  [ -n "$last" ] && echo "  Ultimo log:   $last"
-  if [ -f "$AGENT_CFG" ]; then
-    node -e '
-const fs=require("fs");
-try {
-  const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
-  console.log("  Agente config: " + (c.agent_id || "?") + " -> " + (c.server_host || "?") + ":" + (c.server_port || "?"));
-} catch(e) {}
-' "$AGENT_CFG" 2>/dev/null || true
-  fi
-  if [ -f "$TWP_DIR/server/users.json" ]; then
-    echo "  Usuarios:     $TWP_DIR/server/users.json"
-  fi
-  echo "  Logs:         twp logs | twp logs panel -f | twp logs agent -f"
+function pidRunning(name) {
+  const pid = readPid(name);
+  if (pid && pidAlive(pid)) return true;
+  if (pid) { try { fs.rmSync(pidFile(name), { force: true }); } catch (e) {} }
+  return false;
 }
 
-cmd_logs() {
-  require_install
-  local target="${1:-all}"
-  [ $# -gt 0 ] && shift || true
-  local follow=0 lines=60 arg
-  for arg in "$@"; do
-    case "$arg" in
-      -f|--follow) follow=1 ;;
-      ''|*[!0-9]*) ;;
-      *) lines="$arg" ;;
-    esac
-  done
-  case "$target" in
-    panel)
-      [ -f "$TWP_DIR/panel.log" ] || { echo "No existe $TWP_DIR/panel.log"; return 0; }
-      if [ "$follow" = "1" ]; then tail -n "$lines" -f "$TWP_DIR/panel.log"; else tail -n "$lines" "$TWP_DIR/panel.log"; fi
-      ;;
-    agent)
-      [ -f "$TWP_DIR/agent.log" ] || { echo "No existe $TWP_DIR/agent.log"; return 0; }
-      if [ "$follow" = "1" ]; then tail -n "$lines" -f "$TWP_DIR/agent.log"; else tail -n "$lines" "$TWP_DIR/agent.log"; fi
-      ;;
-    all|*)
-      echo "== panel.log =="
-      [ -f "$TWP_DIR/panel.log" ] && tail -n "$lines" "$TWP_DIR/panel.log" || echo "(sin log)"
-      echo "== agent.log =="
-      [ -f "$TWP_DIR/agent.log" ] && tail -n "$lines" "$TWP_DIR/agent.log" || echo "(sin log)"
-      ;;
-  esac
+function tmuxHas(sess) {
+  if (IS_WIN) return false;
+  return spawnSync('tmux', ['has-session', '-t', sess], { stdio: 'ignore', timeout: 5000 }).status === 0;
 }
 
-cmd_update() {
-  require_install
-  local url="${TWP_INSTALL_URL:-https://raw.githubusercontent.com/Pitoria/TermuxWebPanel/main/install.sh}"
-  local base_tmp="${TMPDIR:-$HOME}"
-  [ -d "$base_tmp" ] || base_tmp="$HOME"
-  local tmp
-  tmp="$(mktemp "$base_tmp/twp_update.XXXXXX")" || fail "No se pudo crear archivo temporal"
-  echo "Buscando actualizaciones..."
-  if ! curl -fsSL --retry 3 --connect-timeout 20 "$url" -o "$tmp"; then
-    rm -f "$tmp"
-    fail "No se pudo descargar install.sh desde $url"
-  fi
-  local rc=0
-  TWP_DIR="$TWP_DIR" TWP_UPDATE_ONLY=1 bash "$tmp" || rc=$?
-  rm -f "$tmp"
-  return $rc
+function serviceKind(name) {
+  if (tmuxAvailable() && tmuxHas(sessionFor(name))) return 'tmux';
+  if (pidRunning(name)) return 'proceso';
+  return '';
 }
 
-cmd_add_agent() {
-  if [ $# -lt 3 ]; then
-    cat <<'EOF'
-Uso: twp add-agent <host_panel> <agent_id> <token> [puerto_tcp]
+function isServiceRunning(name) { return !!serviceKind(name); }
 
-Apunta el agente de este dispositivo a otro panel TermuxWebPanel.
-Los datos (host, agent_id, token) salen del panel: Usuarios/Servidores -> Nuevo Servidor.
-Si la instalacion local tiene panel propio, deja de estar conectado al panel local.
-EOF
-    return 1
-  fi
-  local host="$1" id="$2" token="$3" port="${4:-$TCP_PORT}"
-  host="${host#http://}"
-  host="${host#https://}"
-  host="${host%%/*}"
-  if [ $# -lt 4 ]; then
-    case "$host" in
-      *:*)
-        port="${host##*:}"
-        host="${host%%:*}"
-        ;;
-    esac
-  fi
-  command -v node >/dev/null 2>&1 || fail "node no esta instalado"
-  mkdir -p "$TWP_DIR"
-  if [ ! -f "$AGENT_PY" ]; then
-    echo "Descargando agent.py..."
-    local agent_url="${TWP_AGENT_URL:-https://raw.githubusercontent.com/Pitoria/TermuxWebPanel/main/TermuxWebPanel_Release/agent/agent.py}"
-    curl -fsSL --retry 3 --connect-timeout 20 -o "$AGENT_PY" "$agent_url" || fail "No se pudo descargar agent.py"
-  fi
-  HOST="$host" AGENT_ID="$id" TOKEN="$token" PORT="$port" AGENT_CONFIG="$AGENT_CFG" node <<'NODE'
-const fs = require('fs');
-const cfg = {
-  server_host: process.env.HOST,
-  server_port: Number(process.env.PORT) || 3001,
-  agent_id: process.env.AGENT_ID,
-  auth_token: process.env.TOKEN
-};
-fs.writeFileSync(process.env.AGENT_CONFIG, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
-try { fs.chmodSync(process.env.AGENT_CONFIG, 0o600); } catch (e) {}
-NODE
-  ok "Agente configurado para $host:$port ($id)"
-  command -v tmux >/dev/null 2>&1 || { warn "tmux no esta instalado; configura e inicia el agente manualmente"; return 0; }
-  stop_agent >/dev/null 2>&1 || true
-  sleep 1 2>/dev/null || true
-  start_agent
+function killPid(pid) {
+  if (IS_WIN) {
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    return;
+  }
+  try { process.kill(-pid, 'SIGTERM'); } catch (e) { try { process.kill(pid, 'SIGTERM'); } catch (e2) {} }
+  const deadline = Date.now() + 1500;
+  while (Date.now() < deadline) {
+    if (!pidAlive(pid)) return;
+    sleepSync(100);
+  }
+  try { process.kill(-pid, 'SIGKILL'); } catch (e) { try { process.kill(pid, 'SIGKILL'); } catch (e2) {} }
 }
 
-cmd_password() {
-  if [ -f "$TWP_DIR/server/admin-initial-password.txt" ]; then
-    echo "Usuario: admin"
-    echo "Contraseña inicial: $(head -n 1 "$TWP_DIR/server/admin-initial-password.txt" | tr -d '\r\n')"
-    echo "(Solo es valida si todavia no cambiaste la contraseña desde el panel.)"
-  else
-    fail "No existe server/admin-initial-password.txt"
-  fi
+function stopService(name) {
+  let was = false;
+  if (tmuxAvailable()) {
+    const sess = sessionFor(name);
+    if (tmuxHas(sess)) {
+      spawnSync('tmux', ['kill-session', '-t', sess], { stdio: 'ignore', timeout: 5000 });
+      was = true;
+    }
+  }
+  const pid = readPid(name);
+  if (pid && pidAlive(pid)) {
+    killPid(pid);
+    was = true;
+  }
+  try { fs.rmSync(pidFile(name), { force: true }); } catch (e) {}
+  return was;
 }
 
-cmd_doctor() {
-  local fails=0 warns=0
-  check_ok()   { printf "  ${C_GREEN}[OK]${C_RESET}   %s\n" "$*"; }
-  check_warn() { printf "  ${C_YELLOW}[WARN]${C_RESET} %s\n" "$*"; warns=$((warns + 1)); }
-  check_fail() { printf "  ${C_RED}[FAIL]${C_RESET} %s\n" "$*"; fails=$((fails + 1)); }
-
-  echo "TermuxWebPanel doctor ($TWP_DIR)"
-  local cmd
-  for cmd in node npm python tmux curl; do
-    if command -v "$cmd" >/dev/null 2>&1; then
-      check_ok "$cmd: $(command -v "$cmd")"
-    else
-      check_fail "$cmd no encontrado"
-    fi
-  done
-  if command -v node >/dev/null 2>&1; then
-    check_ok "node $(node --version 2>/dev/null)"
-    node -e 'const m=Number(process.versions.node.split(".")[0]); process.exit(m>=18?0:1)' \
-      && check_ok "version de node compatible (>=18)" || check_fail "node < 18"
-  fi
-  command -v termux-wake-lock >/dev/null 2>&1 && check_ok "termux-wake-lock disponible" || check_warn "termux-wake-lock no disponible (no es Termux?)"
-
-  local f
-  if is_agent_only; then
-    [ -f "$AGENT_PY" ] && check_ok "agent.py presente" || check_fail "falta agent.py"
-  else
-    for f in "$SRV_DIR/server.js" "$SRV_DIR/game_servers_api.js" "$SRV_DIR/package.json" "$SRV_DIR/public/index.html" "$SRV_DIR/public/app.js" "$AGENT_PY"; do
-      [ -f "$f" ] && check_ok "archivo: ${f#$TWP_DIR/}" || check_fail "falta archivo: ${f#$TWP_DIR/}"
-    done
-    [ -d "$SRV_DIR/node_modules/express" ] && [ -d "$SRV_DIR/node_modules/ws" ] && check_ok "node_modules instalado" || check_fail "faltan dependencias de node (corre: twp update)"
-    if command -v node >/dev/null 2>&1; then
-      local js
-      for js in "$SRV_DIR/server.js" "$SRV_DIR/game_servers_api.js" "$SRV_DIR/public/app.js"; do
-        [ -f "$js" ] || continue
-        node --check "$js" 2>/dev/null && check_ok "sintaxis: ${js#$TWP_DIR/}" || check_fail "error de sintaxis: ${js#$TWP_DIR/}"
-      done
-    fi
-  fi
-
-  for f in "$AGENT_CFG" "$TWP_DIR/server/servers.json" "$TWP_DIR/server/users.json"; do
-    [ -f "$f" ] || continue
-    if node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$f" 2>/dev/null; then
-      check_ok "JSON valido: ${f#$TWP_DIR/}"
-    else
-      check_fail "JSON invalido: ${f#$TWP_DIR/}"
-    fi
-    local mode
-    mode="$(stat -c '%a' "$f" 2>/dev/null || true)"
-    if [ -n "$mode" ] && [ "$mode" != "600" ] && [ "$mode" != "400" ]; then
-      check_warn "permisos $mode en ${f#$TWP_DIR/} (recomendado: 600)"
-    fi
-  done
-  [ -f "$AGENT_CFG" ] && check_ok "config del agente presente" || check_fail "falta config.json del agente"
-
-  if command -v tmux >/dev/null 2>&1; then
-    if ! is_agent_only; then
-      is_panel_session && check_ok "tmux '$PANEL_SESSION' activa" || check_warn "tmux '$PANEL_SESSION' detenida"
-      local code
-      code="$(http_code)"
-      [ "$code" = "200" ] && check_ok "panel responde HTTP 200 en :$HTTP_PORT" || check_fail "panel no responde (HTTP $code) en :$HTTP_PORT"
-    fi
-    is_agent_session && check_ok "tmux '$AGENT_SESSION' activa" || check_warn "tmux '$AGENT_SESSION' detenida"
-  fi
-  if [ -f "$TWP_DIR/agent.log" ]; then
-    tail -n 30 "$TWP_DIR/agent.log" | grep -q "Autenticado con" \
-      && check_ok "agente autenticado en el panel" || check_warn "no se vio autenticacion reciente del agente en agent.log"
-  fi
-  if command -v df >/dev/null 2>&1; then
-    local avail
-    avail="$(df -h "$TWP_DIR" 2>/dev/null | awk 'NR==2{print $4}' || true)"
-    [ -n "$avail" ] && check_ok "espacio libre en disco: $avail"
-  fi
-  echo ""
-  if [ "$fails" -gt 0 ]; then
-    printf "${C_RED}Resultado: %s fallas, %s advertencias${C_RESET}\n" "$fails" "$warns"
-    return 1
-  fi
-  printf "${C_GREEN}Resultado: todo OK (%s advertencias)${C_RESET}\n" "$warns"
+function spawnDetached(name, cmd, args, opts) {
+  const out = fs.openSync(opts.logFile, 'a');
+  let child;
+  try {
+    child = spawn(cmd, args, {
+      cwd: opts.cwd,
+      env: opts.env,
+      detached: true,
+      stdio: ['ignore', out, out],
+      windowsHide: true
+    });
+  } catch (e) {
+    try { fs.closeSync(out); } catch (e2) {}
+    warn(`No se pudo iniciar ${name}: ${e.message}`);
+    return 0;
+  }
+  child.on('error', (e) => warn(`Error en ${name}: ${e.message}`));
+  if (!child.pid) { try { fs.closeSync(out); } catch (e) {} return 0; }
+  try { fs.writeFileSync(pidFile(name), `${child.pid}\n`); } catch (e) {}
+  try { fs.closeSync(out); } catch (e) {}
+  child.unref();
+  return child.pid;
 }
 
-cmd_uninstall() {
-  local yes=0
-  [ "${1:-}" = "--yes" ] || [ "${1:-}" = "-y" ] && yes=1
-  if [ "$yes" != "1" ]; then
-    printf "Esto detiene los servicios y mueve %s a una carpeta de backup.\n" "$TWP_DIR"
-    printf "No se borran datos (Minecraft, usuarios, configs). Continuar? [s/N] "
-    local ans=""
-    read -r ans || true
-    case "$ans" in
-      s|S|si|SI|y|Y) ;;
-      *) echo "Cancelado"; return 0 ;;
-    esac
-  fi
-  if command -v tmux >/dev/null 2>&1; then
-    tmux kill-session -t "$AGENT_SESSION" 2>/dev/null || true
-    tmux kill-session -t "$PANEL_SESSION" 2>/dev/null || true
-  fi
-  if [ -L "$BIN_DIR/twp" ]; then
-    rm -f "$BIN_DIR/twp"
-  fi
-  if [ -f "$HOME/.termux/boot/twp-autostart.sh" ]; then
-    rm -f "$HOME/.termux/boot/twp-autostart.sh"
-  fi
-  if [ -d "$TWP_DIR" ]; then
-    local dest="${TWP_DIR}_backup_$(date +%Y%m%d_%H%M%S)"
-    mv "$TWP_DIR" "$dest"
-    ok "Instalacion movida a: $dest"
-    echo "Para restaurarla, renombrala de nuevo a $TWP_DIR."
-  else
-    echo "No existia $TWP_DIR"
-  fi
+async function startPanel() {
+  const serverJs = path.join(SRV_DIR, 'server.js');
+  if (!fs.existsSync(serverJs)) fail(`Falta ${serverJs}`);
+  if ((await httpCode()) === 200) {
+    console.log(`Panel ya esta respondiendo en http://localhost:${HTTP_PORT}`);
+    return true;
+  }
+  if (isServiceRunning('panel')) {
+    for (let i = 0; i < 6; i++) {
+      await sleep(500);
+      if ((await httpCode()) === 200) {
+        console.log(`Panel respondiendo en http://localhost:${HTTP_PORT}`);
+        return true;
+      }
+    }
+    console.log(`El servicio del panel existe pero no responde; reiniciandolo...`);
+    stopService('panel');
+    await sleep(1000);
+  }
+  if (useTmux()) {
+    const inner = `HTTP_PORT=${shQuote(HTTP_PORT)} TCP_PORT=${shQuote(TCP_PORT)} ${shQuote(process.execPath)} server.js >> ${shQuote(PANEL_LOG)} 2>&1`;
+    const r = spawnSync('tmux', ['new-session', '-d', '-s', PANEL_SESSION, '-c', SRV_DIR, inner], { stdio: 'ignore', timeout: 8000 });
+    if (r.status !== 0) fail('No se pudo iniciar el panel en tmux');
+  } else {
+    const pid = spawnDetached('panel', process.execPath, [serverJs], {
+      cwd: SRV_DIR,
+      env: { ...process.env, HTTP_PORT, TCP_PORT },
+      logFile: PANEL_LOG
+    });
+    if (!pid) {
+      console.error('No se pudo iniciar el proceso del panel. Ultimas lineas de panel.log:');
+      process.stderr.write(tailLines(PANEL_LOG, 20) + '\n');
+      return false;
+    }
+  }
+  for (let i = 0; i < 30; i++) {
+    if ((await httpCode()) === 200) {
+      console.log(`Panel iniciado en http://localhost:${HTTP_PORT}`);
+      return true;
+    }
+    await sleep(500);
+  }
+  console.error('El panel no respondio. Ultimas lineas de panel.log:');
+  process.stderr.write(tailLines(PANEL_LOG, 20) + '\n');
+  return false;
 }
 
-usage() {
-  cat <<'EOF'
-twp - administracion local de TermuxWebPanel
+async function startAgent() {
+  if (!fs.existsSync(AGENT_PY)) fail(`Falta ${AGENT_PY}`);
+  if (!fs.existsSync(AGENT_CFG)) fail(`Falta ${AGENT_CFG} (config del agente)`);
+  if (isServiceRunning('agent')) {
+    console.log(`Agente ya esta corriendo (${serviceKind('agent') === 'tmux' ? `tmux '${AGENT_SESSION}'` : `proceso ${readPid('agent')}`})`);
+    return true;
+  }
+  const py = findPython();
+  if (!py) fail('python no esta instalado (o es anterior a 3.7)');
+  if (useTmux()) {
+    const pyCmd = [py.cmd, ...py.pre].map(shQuote).join(' ');
+    const inner = `PYTHONUNBUFFERED=1 PYTHONUTF8=1 ${pyCmd} -u agent.py >> ${shQuote(AGENT_LOG)} 2>&1`;
+    const r = spawnSync('tmux', ['new-session', '-d', '-s', AGENT_SESSION, '-c', TWP_DIR, inner], { stdio: 'ignore', timeout: 8000 });
+    if (r.status !== 0) fail('No se pudo iniciar el agente en tmux');
+  } else {
+    const pid = spawnDetached('agent', py.cmd, [...py.pre, '-u', 'agent.py'], {
+      cwd: TWP_DIR,
+      env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' },
+      logFile: AGENT_LOG
+    });
+    if (!pid) {
+      console.error('No se pudo iniciar el proceso del agente. Ultimas lineas de agent.log:');
+      process.stderr.write(tailLines(AGENT_LOG, 20) + '\n');
+      return false;
+    }
+  }
+  for (let i = 0; i < 16; i++) {
+    await sleep(500);
+    if (tailLines(AGENT_LOG, 8).includes('Autenticado con')) {
+      console.log('Agente iniciado y conectado');
+      return true;
+    }
+  }
+  if (isServiceRunning('agent')) {
+    console.log('Agente iniciado (revisa la conexion con: twp logs agent)');
+    return true;
+  }
+  console.error('El agente no quedo corriendo. Ultimas lineas de agent.log:');
+  process.stderr.write(tailLines(AGENT_LOG, 20) + '\n');
+  return false;
+}
+
+function stopPanel() {
+  if (stopService('panel')) console.log('Panel detenido');
+  else console.log('Panel no estaba corriendo');
+}
+
+function stopAgent() {
+  if (stopService('agent')) console.log('Agente detenido');
+  else console.log('Agente no estaba corriendo');
+}
+
+async function cmdStart() {
+  requireInstall();
+  if (isAgentOnly()) return (await startAgent()) ? 0 : 1;
+  if (!(await startPanel())) return 1;
+  await startAgent();
+  return 0;
+}
+
+async function cmdStop() {
+  requireInstall();
+  if (isAgentOnly()) { stopAgent(); return 0; }
+  stopAgent();
+  stopPanel();
+  return 0;
+}
+
+async function cmdRestart(what) {
+  requireInstall();
+  what = what || 'all';
+  if (isAgentOnly()) {
+    if (what === 'panel') fail('Esta instalacion es solo-agente (no tiene panel local)');
+    if (what !== 'all' && what !== 'agent') fail('Uso: twp restart [agent]');
+    stopAgent();
+    await sleep(1000);
+    return (await startAgent()) ? 0 : 1;
+  }
+  if (what === 'panel') {
+    stopPanel();
+    await sleep(1000);
+    return (await startPanel()) ? 0 : 1;
+  }
+  if (what === 'agent') {
+    stopAgent();
+    await sleep(1000);
+    return (await startAgent()) ? 0 : 1;
+  }
+  if (what !== 'all') fail('Uso: twp restart [panel|agent]');
+  stopAgent();
+  stopPanel();
+  await sleep(1000);
+  if (!(await startPanel())) return 1;
+  await startAgent();
+  return 0;
+}
+
+function svcLabel(name) {
+  const k = serviceKind(name);
+  if (k === 'tmux') return `activo (tmux '${sessionFor(name)}')`;
+  if (k === 'proceso') return `activo (proceso ${readPid(name)})`;
+  return 'detenido';
+}
+
+async function cmdStatus() {
+  requireInstall();
+  const lan = detectLanIp();
+  const code = await httpCode();
+  console.log('TermuxWebPanel');
+  console.log(`  Carpeta:       ${TWP_DIR}`);
+  console.log(`  Modo:          ${isAgentOnly() ? 'solo agente' : 'panel + agente'}`);
+  console.log(`  Panel local:   http://localhost:${HTTP_PORT}`);
+  console.log(`  Panel LAN:     http://${lan}:${HTTP_PORT}`);
+  if (!isAgentOnly()) {
+    console.log(`  Servicio panel: ${svcLabel('panel')}`);
+    if (code === 200) console.log(`  HTTP panel:    ${C.green}OK (200)${C.reset}`);
+    else console.log(`  HTTP panel:    ${C.yellow}${code}${C.reset}`);
+  }
+  console.log(`  Servicio agente: ${svcLabel('agent')}`);
+  const last = tailLines(AGENT_LOG, 25).split('\n').filter((l) => /Autenticado|Error|ERROR|conect/i.test(l)).slice(-1)[0];
+  if (last) console.log(`  Ultimo log:    ${last}`);
+  if (fs.existsSync(AGENT_CFG)) {
+    try {
+      const c = JSON.parse(fs.readFileSync(AGENT_CFG, 'utf8'));
+      console.log(`  Agente config: ${c.agent_id || '?'} -> ${c.server_host || '?'}:${c.server_port || '?'}`);
+    } catch (e) {}
+  }
+  if (fs.existsSync(path.join(SRV_DIR, 'users.json'))) {
+    console.log(`  Usuarios:      ${path.join(SRV_DIR, 'users.json')}`);
+  }
+  console.log('  Logs:          twp logs | twp logs panel -f | twp logs agent -f');
+  return 0;
+}
+
+function printLastLines(file, lines, label) {
+  try {
+    const txt = tailLines(file, lines);
+    if (label) console.log(label);
+    console.log(txt || '(sin log)');
+  } catch (e) {}
+}
+
+function followFile(file, lines) {
+  if (!fs.existsSync(file)) { console.log(`No existe ${file}`); return Promise.resolve(); }
+  let offset = fileSize(file);
+  try {
+    const txt = tailLines(file, lines);
+    if (txt) process.stdout.write(txt + '\n');
+  } catch (e) {}
+  return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      try {
+        const st = fs.statSync(file);
+        if (st.size < offset) offset = 0;
+        if (st.size > offset) {
+          const fd = fs.openSync(file, 'r');
+          const len = st.size - offset;
+          const buf = Buffer.alloc(len);
+          fs.readSync(fd, buf, 0, len, offset);
+          fs.closeSync(fd);
+          offset = st.size;
+          process.stdout.write(buf.toString('utf8'));
+        }
+      } catch (e) {}
+    }, 500);
+    process.on('SIGINT', () => { clearInterval(timer); resolve(); });
+    process.on('SIGTERM', () => { clearInterval(timer); resolve(); });
+  });
+}
+
+async function cmdLogs(args) {
+  requireInstall();
+  let target = 'all';
+  const rest = [];
+  for (const a of args) {
+    if (target === 'all' && (a === 'panel' || a === 'agent' || a === 'all')) { target = a; continue; }
+    rest.push(a);
+  }
+  let follow = false;
+  let lines = 60;
+  for (const a of rest) {
+    if (a === '-f' || a === '--follow') follow = true;
+    else if (/^\d+$/.test(a)) lines = Number(a);
+  }
+  if (target === 'panel') {
+    if (!fs.existsSync(PANEL_LOG)) { console.log(`No existe ${PANEL_LOG}`); return 0; }
+    if (follow) await followFile(PANEL_LOG, lines);
+    else console.log(tailLines(PANEL_LOG, lines));
+  } else if (target === 'agent') {
+    if (!fs.existsSync(AGENT_LOG)) { console.log(`No existe ${AGENT_LOG}`); return 0; }
+    if (follow) await followFile(AGENT_LOG, lines);
+    else console.log(tailLines(AGENT_LOG, lines));
+  } else {
+    console.log('== panel.log ==');
+    printLastLines(PANEL_LOG, lines, null);
+    console.log('== agent.log ==');
+    printLastLines(AGENT_LOG, lines, null);
+    if (follow) {
+      warn('Con "all" no se sigue en vivo; usa: twp logs panel -f o twp logs agent -f');
+    }
+  }
+  return 0;
+}
+
+async function downloadTo(url, dest) {
+  let lastErr;
+  for (let i = 1; i <= 3; i++) {
+    try {
+      const opts = { headers: { 'User-Agent': 'TermuxWebPanel twp' }, redirect: 'follow' };
+      if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) opts.signal = AbortSignal.timeout(60000);
+      const res = await fetch(url, opts);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      fs.writeFileSync(dest, Buffer.from(await res.arrayBuffer()));
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (i < 3) await sleep(1500);
+    }
+  }
+  throw lastErr;
+}
+
+async function cmdUpdate() {
+  requireInstall();
+  const url = process.env.TWP_INSTALL_JS_URL ||
+    (process.env.TWP_INSTALL_URL && /\.js(\?|$)/.test(process.env.TWP_INSTALL_URL) ? process.env.TWP_INSTALL_URL : '') ||
+    'https://raw.githubusercontent.com/Pitoria/TermuxWebPanel/main/install.js';
+  const tmp = path.join(os.tmpdir(), `twp_update_${process.pid}_${Date.now()}.js`);
+  console.log('Buscando actualizaciones...');
+  try {
+    await downloadTo(url, tmp);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch (e2) {}
+    fail(`No se pudo descargar install.js desde ${url}: ${e.message}`);
+  }
+  const r = spawnSync(process.execPath, [tmp], {
+    stdio: 'inherit',
+    env: { ...process.env, TWP_DIR, TWP_UPDATE_ONLY: '1' }
+  });
+  try { fs.rmSync(tmp, { force: true }); } catch (e) {}
+  return typeof r.status === 'number' ? r.status : 1;
+}
+
+async function cmdAddAgent(args) {
+  if (args.length < 3) {
+    console.log([
+      'Uso: twp add-agent <host_panel> <agent_id> <token> [puerto_tcp]',
+      '',
+      'Apunta el agente de este dispositivo a otro panel TermuxWebPanel.',
+      'Los datos (host, agent_id, token) salen del panel: Usuarios/Servidores -> Nuevo Servidor.',
+      'Si la instalacion local tiene panel propio, deja de estar conectado al panel local.'
+    ].join('\n'));
+    return 1;
+  }
+  let host = String(args[0]).replace(/^https?:\/\//i, '');
+  host = host.split('/')[0];
+  const id = String(args[1]);
+  const token = String(args[2]);
+  let port = args[3] ? String(args[3]) : TCP_PORT;
+  if (!args[3]) {
+    const m = host.match(/^(.*):(\d+)$/);
+    if (m) { host = m[1]; port = m[2]; }
+  }
+  fs.mkdirSync(TWP_DIR, { recursive: true });
+  if (!fs.existsSync(AGENT_PY)) {
+    console.log('Descargando agent.py...');
+    const agentUrl = process.env.TWP_AGENT_URL || 'https://raw.githubusercontent.com/Pitoria/TermuxWebPanel/main/TermuxWebPanel_Release/agent/agent.py';
+    try { await downloadTo(agentUrl, AGENT_PY); }
+    catch (e) { fail(`No se pudo descargar agent.py: ${e.message}`); }
+  }
+  const cfg = {
+    server_host: host,
+    server_port: Number(port) || 3001,
+    agent_id: id,
+    auth_token: token
+  };
+  fs.writeFileSync(AGENT_CFG, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+  try { fs.chmodSync(AGENT_CFG, 0o600); } catch (e) {}
+  ok(`Agente configurado para ${host}:${port} (${id})`);
+  stopService('agent');
+  await sleep(1000);
+  return (await startAgent()) ? 0 : 1;
+}
+
+function cmdPassword() {
+  const f = path.join(SRV_DIR, 'admin-initial-password.txt');
+  if (!fs.existsSync(f)) fail('No existe server/admin-initial-password.txt');
+  const line = (fs.readFileSync(f, 'utf8').split(/\r?\n/)[0] || '').trim();
+  console.log('Usuario: admin');
+  console.log(`Contraseña inicial: ${line}`);
+  console.log('(Solo es valida si todavia no cambiaste la contraseña desde el panel.)');
+  return 0;
+}
+
+async function cmdDoctor() {
+  let fails = 0;
+  let warns = 0;
+  const checkOk = (m) => console.log(`  ${C.green}[OK]${C.reset}   ${m}`);
+  const checkWarn = (m) => { console.log(`  ${C.yellow}[WARN]${C.reset} ${m}`); warns++; };
+  const checkFail = (m) => { console.log(`  ${C.red}[FAIL]${C.reset} ${m}`); fails++; };
+  const tip = (m) => console.log(`  ${C.cyan}[TIP]${C.reset}  ${m}`);
+
+  console.log(`TermuxWebPanel doctor (${TWP_DIR})`);
+  console.log(`  Plataforma: ${os.platform()} ${os.arch()}${TERMUX ? ' (Termux)' : ''}`);
+
+  // Node / npm / Python / tmux
+  checkOk(`node: ${process.execPath} (${process.version})`);
+  if (Number(process.versions.node.split('.')[0]) >= 18) checkOk('version de node compatible (>=18)');
+  else checkFail('node < 18 (se requiere Node.js 18 o superior)');
+  const npm = findNpm();
+  if (npm) checkOk(`npm: ${whichSync('npm') || npm}`);
+  else checkFail('npm no encontrado');
+  const py = findPython();
+  if (py) checkOk(`python: ${whichSync(py.cmd) || py.cmd}${py.pre.length ? ' ' + py.pre.join(' ') : ''}`);
+  else checkFail('python 3.7+ no encontrado');
+  if (IS_WIN) {
+    checkOk('tmux no aplica en Windows (se usan procesos en segundo plano)');
+  } else if (tmuxAvailable()) {
+    checkOk(`tmux: ${whichSync('tmux') || 'tmux'}`);
+  } else {
+    checkWarn('tmux no disponible: se usan procesos en segundo plano (PID)');
+  }
+
+  // Android / Termux
+  if (TERMUX) {
+    const rel = runOut('getprop', ['ro.build.version.release']);
+    const sdk = parseInt(runOut('getprop', ['ro.build.version.sdk']), 10) || 0;
+    if (rel) checkOk(`Android ${rel}${sdk ? ` (API ${sdk})` : ''}`);
+    if (sdk && sdk < 24) checkWarn('Android anterior a 7.0: Termux actual (F-Droid/GitHub) no lo soporta');
+    if (sdk >= 31) {
+      tip('Android 12+: si ves cortes "Process completed (signal 9)", desactiva el phantom process killer:');
+      tip('  Android 14+: Opciones de desarrollador -> "Deshabilitar restricciones de procesos hijos"');
+      tip('  Android 12L/13: adb shell settings put global settings_enable_monitor_phantom_procs false');
+      tip('  Android 12: adb shell device_config put activity_manager max_phantom_processes 2147483647');
+    }
+    tip('Bateria: pone Termux y Termux:Boot en "Sin restricciones" y permiti auto-inicio.');
+    if (whichSync('termux-wake-lock')) checkOk('termux-wake-lock disponible');
+    else checkWarn('termux-wake-lock no disponible');
+    const boot = path.join(os.homedir(), '.termux', 'boot', 'twp-autostart.sh');
+    if (fs.existsSync(boot)) checkOk('auto-inicio Termux:Boot: ~/.termux/boot/twp-autostart.sh');
+    else checkWarn('no existe ~/.termux/boot/twp-autostart.sh (instala Termux:Boot desde F-Droid y abrila una vez)');
+  }
+
+  // Archivos
+  if (isAgentOnly()) {
+    if (fs.existsSync(AGENT_PY)) checkOk('agent.py presente'); else checkFail('falta agent.py');
+  } else {
+    const files = [
+      'server/server.js', 'server/game_servers_api.js', 'server/package.json',
+      'server/public/index.html', 'server/public/app.js', 'agent.py'
+    ];
+    for (const rel of files) {
+      if (fs.existsSync(path.join(TWP_DIR, rel))) checkOk(`archivo: ${rel}`);
+      else checkFail(`falta archivo: ${rel}`);
+    }
+    if (fs.existsSync(path.join(SRV_DIR, 'node_modules', 'express')) && fs.existsSync(path.join(SRV_DIR, 'node_modules', 'ws'))) {
+      checkOk('node_modules instalado');
+    } else {
+      checkFail('faltan dependencias de node (corre: twp update)');
+    }
+    for (const rel of ['server/server.js', 'server/game_servers_api.js', 'server/public/app.js']) {
+      const f = path.join(TWP_DIR, rel);
+      if (!fs.existsSync(f)) continue;
+      const r = spawnSync(process.execPath, ['--check', f], { stdio: 'ignore', timeout: 10000 });
+      if (r.status === 0) checkOk(`sintaxis: ${rel}`); else checkFail(`error de sintaxis: ${rel}`);
+    }
+  }
+
+  // Configs JSON y permisos
+  const cfgs = [AGENT_CFG, path.join(SRV_DIR, 'servers.json'), path.join(SRV_DIR, 'users.json')];
+  for (const f of cfgs) {
+    if (!fs.existsSync(f)) continue;
+    const rel = path.relative(TWP_DIR, f);
+    try {
+      JSON.parse(fs.readFileSync(f, 'utf8'));
+      checkOk(`JSON valido: ${rel}`);
+    } catch (e) {
+      checkFail(`JSON invalido: ${rel}`);
+    }
+    if (!IS_WIN) {
+      try {
+        const mode = (fs.statSync(f).mode & 0o777).toString(8);
+        if (mode !== '600' && mode !== '400') checkWarn(`permisos ${mode} en ${rel} (recomendado: 600)`);
+      } catch (e) {}
+    }
+  }
+  if (fs.existsSync(AGENT_CFG)) checkOk('config del agente presente'); else checkFail('falta config.json del agente');
+
+  // Servicios
+  if (!isAgentOnly()) {
+    const kp = serviceKind('panel');
+    if (kp) checkOk(`panel activo (${kp === 'tmux' ? `tmux '${PANEL_SESSION}'` : `proceso ${readPid('panel')}`})`);
+    else checkWarn('panel detenido');
+    const code = await httpCode();
+    if (code === 200) checkOk(`panel responde HTTP 200 en :${HTTP_PORT}`);
+    else checkFail(`panel no responde (HTTP ${code}) en :${HTTP_PORT}`);
+  }
+  const ka = serviceKind('agent');
+  if (ka) checkOk(`agente activo (${ka === 'tmux' ? `tmux '${AGENT_SESSION}'` : `proceso ${readPid('agent')}`})`);
+  else checkWarn('agente detenido');
+  if (fs.existsSync(AGENT_LOG)) {
+    if (tailLines(AGENT_LOG, 30).includes('Autenticado con')) checkOk('agente autenticado en el panel');
+    else checkWarn('no se vio autenticacion reciente del agente en agent.log');
+  }
+
+  // Disco
+  try {
+    if (typeof fs.statfsSync === 'function') {
+      const st = fs.statfsSync(TWP_DIR);
+      const free = Number(st.bavail) * Number(st.bsize);
+      checkOk(`espacio libre en disco: ${fmtBytes(free)}`);
+    } else if (!IS_WIN) {
+      const avail = runOut('df', ['-h', TWP_DIR]).split('\n')[1];
+      if (avail) checkOk(`espacio libre en disco: ${avail.trim().split(/\s+/)[3] || avail.trim()}`);
+    }
+  } catch (e) {}
+
+  console.log('');
+  if (fails > 0) {
+    console.log(`${C.red}Resultado: ${fails} fallas, ${warns} advertencias${C.reset}`);
+    return 1;
+  }
+  console.log(`${C.green}Resultado: todo OK (${warns} advertencias)${C.reset}`);
+  return 0;
+}
+
+function stamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+function cmdUninstall(args) {
+  const yes = args.includes('--yes') || args.includes('-y');
+  if (!yes) {
+    process.stdout.write(`Esto detiene los servicios y mueve ${TWP_DIR} a una carpeta de backup.\n`);
+    process.stdout.write('No se borran datos (Minecraft, usuarios, configs). Continuar? [s/N] ');
+    let ans = '';
+    try {
+      const buf = Buffer.alloc(64);
+      const n = fs.readSync(0, buf, 0, 64, null);
+      ans = buf.slice(0, n).toString('utf8').trim();
+    } catch (e) {}
+    if (!/^(s|si|sí|y|yes)$/i.test(ans)) { console.log('Cancelado'); return 0; }
+  }
+  stopService('agent');
+  stopService('panel');
+  if (!IS_WIN) {
+    try {
+      const link = path.join(BIN_DIR, 'twp');
+      const st = fs.lstatSync(link);
+      if (st.isSymbolicLink() || st.isFile()) fs.rmSync(link, { force: true });
+    } catch (e) {}
+  } else {
+    for (const f of [path.join(BIN_DIR, 'twp.cmd'), path.join(TWP_DIR, 'twp.cmd')]) {
+      try { fs.rmSync(f, { force: true }); } catch (e) {}
+    }
+  }
+  if (TERMUX) {
+    const boot = path.join(os.homedir(), '.termux', 'boot', 'twp-autostart.sh');
+    try {
+      if (fs.existsSync(boot) && fs.readFileSync(boot, 'utf8').includes('twp')) fs.rmSync(boot, { force: true });
+    } catch (e) {}
+  }
+  if (fs.existsSync(TWP_DIR)) {
+    const dest = `${TWP_DIR}_backup_${stamp()}`;
+    try { process.chdir(os.homedir()); } catch (e) {}
+    fs.renameSync(TWP_DIR, dest);
+    ok(`Instalacion movida a: ${dest}`);
+    console.log(`Para restaurarla, renombrala de nuevo a ${TWP_DIR}.`);
+  } else {
+    console.log(`No existia ${TWP_DIR}`);
+  }
+  return 0;
+}
+
+function usage() {
+  console.log(`twp - administracion local de TermuxWebPanel
 
 Uso: twp <comando> [opciones]
 
@@ -499,23 +816,36 @@ Uso: twp <comando> [opciones]
                          Apunta este dispositivo a otro panel
   uninstall [--yes]      Detiene servicios y mueve la instalacion a un backup
   help                   Muestra esta ayuda
-EOF
+
+Funciona en Termux, Linux, macOS y Windows. Usa tmux si esta disponible;
+si no (por ej. Windows), deja los procesos en segundo plano con archivos PID.`);
 }
 
-COMMAND="${1:-help}"
-[ $# -gt 0 ] && shift || true
+async function main() {
+  const argv = process.argv.slice(2);
+  const command = argv.shift() || 'help';
+  switch (command) {
+    case 'status': return cmdStatus();
+    case 'start': return cmdStart();
+    case 'stop': return cmdStop();
+    case 'restart': return cmdRestart(argv[0]);
+    case 'logs': return cmdLogs(argv);
+    case 'update': return cmdUpdate();
+    case 'doctor': return cmdDoctor();
+    case 'password': return cmdPassword();
+    case 'add-agent': return cmdAddAgent(argv);
+    case 'uninstall': return cmdUninstall(argv);
+    case 'help': case '-h': case '--help': usage(); return 0;
+    default:
+      console.error(`Comando desconocido: ${command}`);
+      usage();
+      return 1;
+  }
+}
 
-case "$COMMAND" in
-  status)    cmd_status ;;
-  start)     cmd_start ;;
-  stop)      cmd_stop ;;
-  restart)   cmd_restart "${1:-all}" ;;
-  logs)      cmd_logs "$@" ;;
-  update)    cmd_update ;;
-  doctor)    cmd_doctor ;;
-  password)  cmd_password ;;
-  add-agent) cmd_add_agent "$@" ;;
-  uninstall) cmd_uninstall "$@" ;;
-  help|-h|--help) usage ;;
-  *) echo "Comando desconocido: $COMMAND" >&2; usage; exit 1 ;;
-esac
+main().then((code) => {
+  if (typeof code === 'number' && code !== 0) process.exitCode = code;
+}).catch((err) => {
+  console.error(err && err.stack ? err.stack : String(err));
+  process.exitCode = 1;
+});
