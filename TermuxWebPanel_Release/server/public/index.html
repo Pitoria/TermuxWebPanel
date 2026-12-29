@@ -41,7 +41,7 @@
   <!-- xterm.css -->
   <link rel="stylesheet" href="libs/xterm/xterm.css">
   <!-- CSS Personalizado -->
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -93,7 +93,7 @@
       </nav>
 
       <div class="sidebar-footer">
-        <button id="btn-new-server" class="btn-sidebar btn-sidebar-primary" type="button"><i class="fa-solid fa-plus"></i> <span data-i18n="nav.newServer">Nuevo servidor</span></button>
+        <button id="btn-new-server" class="btn-sidebar btn-sidebar-primary" type="button"><i class="fa-solid fa-plus"></i> <span data-i18n="nav.newServer">Servidor Minecraft</span></button>
         <button id="btn-settings" class="btn-sidebar btn-sidebar-quiet" type="button"><i class="fa-solid fa-gear"></i> <span data-i18n="nav.settings">Configuraciones</span></button>
       </div>
     </aside>
@@ -394,7 +394,10 @@
   <div id="modal-mc-wizard" class="modal hidden">
     <div class="mcw-modal" role="dialog" aria-modal="true" aria-labelledby="mcw-title">
       <div class="mcw-head">
-        <h3 id="mcw-title" class="mcw-title" data-i18n="mcw.title">Nuevo servidor</h3>
+        <div class="mcw-head-main">
+          <span class="mcw-badge" aria-hidden="true"><i class="fa-solid fa-cube"></i></span>
+          <h3 id="mcw-title" class="mcw-title" data-i18n="mcw.title">Nuevo servidor de Minecraft</h3>
+        </div>
         <button id="mcw-close" class="mcw-close" type="button" aria-label="Cerrar"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div id="mcw-progress" class="mcw-progress"></div>
@@ -688,10 +691,10 @@ curl -o agent.py http://<span class="server-host-placeholder">localhost:3000</sp
   <script src="libs/xterm/xterm.js"></script>
   <script src="libs/xterm/xterm-addon-fit.js"></script>
   <!-- App JS -->
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
   <!-- Game Servers Logic -->
   <script src="game_servers.js?v=6"></script>
   <!-- Mago Nuevo Servidor -->
-  <script src="mc_wizard.js?v=2"></script>
+  <script src="mc_wizard.js?v=3"></script>
 </body>
 </html>

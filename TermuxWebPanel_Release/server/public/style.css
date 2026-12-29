@@ -2022,7 +2022,9 @@ html[data-theme="light"] .btn-primary { box-shadow: 0 6px 16px rgba(8, 145, 178,
 .settings-row-danger:hover { background: rgba(244, 63, 94, 0.08); }
 
 .mcw-modal { width: min(600px, calc(100vw - 24px)); max-height: 90vh; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 18px; box-shadow: var(--modal-shadow); display: flex; flex-direction: column; overflow: hidden; color: var(--text-main); }
-.mcw-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 12px; }
+.mcw-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 20px 12px; }
+.mcw-head-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mcw-badge { width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.32); color: var(--accent-emerald); font-size: 0.82rem; flex: none; }
 .mcw-title { font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; margin: 0; color: var(--text-main); }
 .mcw-close { background: transparent; border: none; color: var(--text-muted); width: 32px; height: 32px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; transition: background 0.15s ease, color 0.15s ease; }
 .mcw-close:hover { background: var(--hover-bg); color: var(--text-main); }
@@ -2073,8 +2075,31 @@ html[data-theme="light"] .btn-primary { box-shadow: 0 6px 16px rgba(8, 145, 178,
 .mcw-error-line { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(244, 63, 94, 0.1); border: 1px solid rgba(244, 63, 94, 0.25); color: var(--accent-rose); font-size: 0.8rem; }
 .mcw-done { text-align: center; padding: 14px 0 8px; }
 .mcw-done-icon { width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); font-size: 1.15rem; }
+.mcw-done-icon-error { background: rgba(244, 63, 94, 0.12); color: var(--accent-rose); }
 .mcw-done-title { font-size: 1rem; font-weight: 700; margin: 0 0 4px; color: var(--text-main); }
 .mcw-done-name { font-size: 0.86rem; color: var(--accent-sky); font-weight: 600; }
+.mcw-done-meta { margin-top: 6px; font-size: 0.78rem; color: var(--text-muted); }
+.mcw-install { padding: 4px 0 2px; }
+.mcw-install-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.mcw-install-icon { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.3); color: var(--accent-sky); font-size: 0.95rem; flex: none; }
+.mcw-install-title { font-size: 0.98rem; font-weight: 700; margin: 0 0 3px; color: var(--text-main); }
+.mcw-install-sub { font-size: 0.78rem; line-height: 1.45; color: var(--text-muted); margin: 0; }
+.mcw-bar-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.mcw-bar-detail { font-size: 0.8rem; font-weight: 600; color: var(--text-main); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcw-bar-pct { font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; color: var(--accent-sky); flex: none; }
+.mcw-bar { height: 7px; border-radius: 99px; background: var(--bg-tertiary); border: 1px solid var(--border-color); overflow: hidden; }
+.mcw-bar-fill { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, var(--accent-blue), var(--accent-sky), var(--accent-blue)); background-size: 200% 100%; animation: mcw-bar-shine 2s linear infinite; transition: width 0.6s ease; }
+@keyframes mcw-bar-shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.mcw-isteps { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mcw-istep { display: flex; align-items: center; gap: 9px; font-size: 0.82rem; color: var(--text-muted); }
+.mcw-istep-icon { width: 16px; text-align: center; font-size: 0.72rem; color: var(--border-strong); flex: none; }
+.mcw-istep.is-active { color: var(--text-main); font-weight: 600; }
+.mcw-istep.is-active .mcw-istep-icon { color: var(--accent-blue); }
+.mcw-istep.is-done { color: var(--text-main); }
+.mcw-istep.is-done .mcw-istep-icon { color: var(--accent-emerald); }
+.mcw-istep.is-pending .mcw-istep-icon { font-size: 0.42rem; opacity: 0.65; }
+.mcw-install-error .mcw-error-line { text-align: left; }
+.mcw-error-detail { display: inline-block; margin-top: 4px; font-family: var(--font-mono); font-size: 0.74rem; opacity: 0.9; word-break: break-word; }
 .mcw-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px 18px; border-top: 1px solid var(--border-color); }
 .mcw-foot-right { display: flex; gap: 8px; }
 .mcw-btn { border: none; border-radius: 10px; padding: 10px 16px; font-family: inherit; font-size: 0.85rem; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease; }

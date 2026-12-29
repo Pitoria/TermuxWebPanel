@@ -22,8 +22,10 @@
     suggestedMb: 1024,
     memoryTouched: false,
     creating: false,
+    runId: 0,
     error: '',
-    created: null
+    created: null,
+    install: null
   };
 
   function tr(key, vars) {
@@ -71,7 +73,7 @@
   }
 
   function progressHtml() {
-    if (state.created) return '';
+    if (state.creating || state.install || state.created) return '';
     let html = '';
     for (let i = 0; i < state.steps.length; i++) {
       let cls = 'mcw-seg';
@@ -192,12 +194,246 @@
     return html;
   }
 
+  function installOrder(inst) {
+    const order = ['prep', 'download'];
+    if (inst.type === 'paper') order.push('install');
+    order.push('start');
+    return order;
+  }
+
+  function installDetailText(inst) {
+    if (inst.stage === 'download') {
+      if (typeof inst.downloadPct === 'number') {
+        return tr('mcw.install.detail.downloadingPct', { label: inst.label, pct: inst.downloadPct });
+      }
+      return tr('mcw.install.detail.downloading', { label: inst.label });
+    }
+    if (inst.stage === 'install') return tr('mcw.install.detail.installing', { version: inst.version });
+    if (inst.stage === 'start') return tr('mcw.install.detail.starting');
+    return tr('mcw.install.detail.preparing');
+  }
+
+  function renderInstall() {
+    const inst = state.install;
+    if (!inst) return '';
+    const order = installOrder(inst);
+    const labels = {
+      prep: tr('mcw.install.step.preparing'),
+      download: tr('mcw.install.step.downloading', { label: inst.label }),
+      install: tr('mcw.install.step.installing', { version: inst.version }),
+      start: tr('mcw.install.step.starting')
+    };
+    const ai = order.indexOf(inst.stage);
+    const pct = Math.max(0, Math.min(100, Math.round(inst.progress || 0)));
+    let steps = '';
+    order.forEach(function (id, i) {
+      let cls = 'is-pending';
+      if (i < ai) cls = 'is-done';
+      else if (i === ai) cls = 'is-active';
+      const icon = cls === 'is-done' ? 'fa-check' : cls === 'is-active' ? 'fa-spinner fa-spin' : 'fa-circle';
+      steps += '<li class="mcw-istep ' + cls + '" data-istep="' + id + '">' +
+        '<span class="mcw-istep-icon"><i class="fa-solid ' + icon + '"></i></span>' +
+        '<span>' + esc(labels[id]) + '</span></li>';
+    });
+    let html = '<div class="mcw-install">';
+    html += '<div class="mcw-install-head">' +
+      '<div class="mcw-install-icon"><i class="fa-solid fa-spinner fa-spin"></i></div>' +
+      '<div><h4 class="mcw-install-title">' + esc(tr('mcw.install.title')) + '</h4>' +
+      '<p class="mcw-install-sub">' + esc(tr('mcw.install.subtitle')) + '</p></div></div>';
+    html += '<div class="mcw-bar-row">' +
+      '<span id="mcw-install-detail" class="mcw-bar-detail">' + esc(installDetailText(inst)) + '</span>' +
+      '<span id="mcw-install-pct" class="mcw-bar-pct">' + pct + '%</span></div>';
+    html += '<div id="mcw-install-bar" class="mcw-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">' +
+      '<div id="mcw-install-fill" class="mcw-bar-fill" style="width:' + (Math.round((inst.progress || 0) * 10) / 10) + '%"></div></div>';
+    html += '<ul class="mcw-isteps">' + steps + '</ul>';
+    html += '</div>';
+    return html;
+  }
+
+  function renderInstallError() {
+    const inst = state.install || {};
+    const srv = inst.server || {};
+    const detail = inst.errorDetail ? '<span class="mcw-error-detail">' + esc(inst.errorDetail) + '</span>' : '';
+    return '<div class="mcw-done mcw-install-error">' +
+      '<div class="mcw-done-icon mcw-done-icon-error"><i class="fa-solid fa-triangle-exclamation"></i></div>' +
+      '<h4 class="mcw-done-title">' + esc(tr('mcw.install.errorTitle')) + '</h4>' +
+      '<div class="mcw-done-name">' + esc(srv.name || '') + '</div>' +
+      '<div class="mcw-error-line">' + esc(inst.error || '') + (detail ? '<br>' + detail : '') + '</div>' +
+      '</div>';
+  }
+
+  function updateInstallDom(inst) {
+    if (!state.install || state.install !== inst) return;
+    const pct = Math.max(0, Math.min(100, Math.round(inst.progress || 0)));
+    const fill = byId('mcw-install-fill');
+    if (fill) fill.style.width = (Math.round((inst.progress || 0) * 10) / 10) + '%';
+    const pctEl = byId('mcw-install-pct');
+    if (pctEl) pctEl.textContent = pct + '%';
+    const detEl = byId('mcw-install-detail');
+    if (detEl) detEl.textContent = installDetailText(inst);
+    const bar = byId('mcw-install-bar');
+    if (bar) bar.setAttribute('aria-valuenow', String(pct));
+    const order = installOrder(inst);
+    const ai = order.indexOf(inst.stage);
+    document.querySelectorAll('#mcw-body .mcw-istep').forEach(function (el) {
+      const id = el.getAttribute('data-istep');
+      const si = order.indexOf(id);
+      let cls = 'is-pending';
+      if (si >= 0 && ai >= 0 && si < ai) cls = 'is-done';
+      else if (si === ai) cls = 'is-active';
+      el.classList.remove('is-done', 'is-active', 'is-pending');
+      el.classList.add(cls);
+      const icon = el.querySelector('.mcw-istep-icon i');
+      if (icon) icon.className = 'fa-solid ' + (cls === 'is-done' ? 'fa-check' : cls === 'is-active' ? 'fa-spinner fa-spin' : 'fa-circle');
+    });
+  }
+
+  function parseInstallConsole(text, inst) {
+    const raw = String(text || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+    const flat = raw.replace(/\s+/g, ' ').trim();
+    if (!flat) return { stage: 'prep' };
+    if (/Done\s*\(\s*[\d.,]+\s*s\s*\)\s*!/.test(flat)) return { done: true, stage: 'done' };
+
+    if (/Java no esta instalado/i.test(flat)) {
+      return { error: tr('mcw.install.javaMissing', { v: inst.java || 21 }), stage: inst.stage };
+    }
+    if (/No se pudo descargar/i.test(flat)) {
+      return { error: tr('mcw.install.downloadFailed', { label: inst.label }), stage: inst.stage };
+    }
+    if (/Falta curl o wget/i.test(flat)) {
+      return { error: tr('mcw.install.noDownloader'), stage: inst.stage };
+    }
+    if (/FAILED TO BIND TO PORT|Address already in use/i.test(flat)) {
+      return { error: tr('mcw.install.portInUse', { port: inst.port }), stage: inst.stage };
+    }
+    if (/OutOfMemoryError|Could not reserve enough space/i.test(flat)) {
+      return { error: tr('mcw.install.outOfMemory', { ram: fmtMemory(inst.memoryMb) }), stage: inst.stage };
+    }
+    if (/Error:\s*Could not find or load main class|UnsupportedClassVersionError|Encountered an unexpected exception|Exception in thread "main"|Stopping server/i.test(flat)) {
+      const line = flat.match(/(?:ERROR|Exception|Error).{0,160}/);
+      return { error: tr('mcw.install.errorDetected'), errorDetail: line ? line[0].trim() : '', stage: inst.stage };
+    }
+
+    let stage = 'prep';
+    if (/\[TWP\] Descargando/i.test(flat)) stage = 'download';
+    if (/Downloading mojang_|Applying patches/i.test(flat)) stage = 'install';
+    if (/Starting minecraft server|Loading properties|Preparing level|Preparing spawn|Starting Minecraft server on|This server is running/i.test(flat)) stage = 'start';
+    if (inst.type !== 'paper' && stage === 'install') stage = 'start';
+
+    let pct = null;
+    if (stage === 'download') {
+      const idx = raw.lastIndexOf('[TWP] Descargando');
+      const seg = idx >= 0 ? raw.slice(idx) : '';
+      let m;
+      let last = null;
+      const reCurl = /(?:^|\n)\s*(\d{1,3})\s+\d+(?:\.\d+)?[kKmMgG]?\s+\d{1,3}\s+\d+/g;
+      while ((m = reCurl.exec(seg))) {
+        const p = Number(m[1]);
+        if (p >= 0 && p <= 100) last = p;
+      }
+      if (last === null) {
+        const rePct = /\b(\d{1,3})%/g;
+        while ((m = rePct.exec(seg))) {
+          const p = Number(m[1]);
+          if (p >= 0 && p <= 100) last = p;
+        }
+      }
+      pct = last;
+    }
+    return { stage: stage, downloadPct: pct };
+  }
+
+  function advanceInstall(inst, stage, pct) {
+    if (stage === 'done') { inst.stage = 'done'; inst.progress = 100; return; }
+    const ranges = { prep: [6, 10], download: [12, 45], install: [45, 68], start: [68, 95] };
+    const r = ranges[stage] || ranges.prep;
+    const cur = Number(inst.progress || 6);
+    let val;
+    if (inst.stage !== stage) {
+      val = Math.max(cur, r[0]);
+    } else if (stage === 'download' && typeof pct === 'number') {
+      val = 12 + (pct / 100) * 33;
+    } else {
+      val = cur + Math.max(0.35, (r[1] - r[0]) * 0.045);
+    }
+    if (stage === 'download' && typeof pct === 'number') {
+      val = Math.max(val, 12 + (pct / 100) * 33);
+    }
+    inst.stage = stage;
+    inst.progress = Math.max(cur, Math.min(99, Math.min(r[1], val)));
+  }
+
+  function stopInstallTimer() {
+    if (state.install && state.install.timer) {
+      clearTimeout(state.install.timer);
+      state.install.timer = null;
+    }
+  }
+
+  function startInstallPolling(inst) {
+    stopInstallTimer();
+    const poll = function () {
+      if (!state.open || state.install !== inst || inst.done || inst.error) return;
+      if (Date.now() - inst.startedAt > 8 * 60 * 1000) {
+        inst.error = tr('mcw.install.timeout');
+        render();
+        return;
+      }
+      fetch('/api/game-servers/' + encodeURIComponent(inst.server.id) + '/console', { headers: authHeaders() })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; })
+        .then(function (data) {
+          if (!state.open || state.install !== inst || inst.done || inst.error) return;
+          if (!data || typeof data.console !== 'string') {
+            inst.failures = (inst.failures || 0) + 1;
+            if (inst.failures >= 6) { inst.error = tr('mcw.install.consoleUnavailable'); render(); return; }
+          } else if (/El agente .* está desconectado/.test(data.console)) {
+            inst.failures = (inst.failures || 0) + 1;
+            if (inst.failures >= 2) { inst.error = tr('mcw.install.disconnected'); render(); return; }
+          } else if (/La consola no está disponible/.test(data.console)) {
+            inst.failures = (inst.failures || 0) + 1;
+            if (inst.failures >= 5) { inst.error = tr('mcw.install.consoleUnavailable'); render(); return; }
+          } else {
+            inst.failures = 0;
+            const res = parseInstallConsole(data.console, inst);
+            if (res.error) {
+              inst.error = res.error;
+              inst.errorDetail = res.errorDetail || '';
+              render();
+              return;
+            }
+            if (res.done) {
+              inst.done = true;
+              inst.stage = 'done';
+              inst.progress = 100;
+              if (typeof window.loadGameServersData === 'function') window.loadGameServersData();
+              render();
+              return;
+            }
+            advanceInstall(inst, res.stage, res.downloadPct);
+            updateInstallDom(inst);
+          }
+          inst.timer = setTimeout(poll, 1200);
+        });
+    };
+    inst.timer = setTimeout(poll, 800);
+  }
+
+  function renderInstallFoot() {
+    return '<div></div><div class="mcw-foot-right"><button type="button" class="mcw-btn mcw-btn-ghost" data-action="close">' + esc(tr('mcw.close')) + '</button></div>';
+  }
+
   function renderDone() {
     const srv = state.created && state.created.server ? state.created.server : {};
+    const meta = [];
+    if (srv.type) meta.push((srv.type === 'paper' ? 'Paper' : 'Vanilla') + ' ' + (srv.version || ''));
+    if (srv.memoryMb) meta.push(fmtMemory(srv.memoryMb));
+    if (srv.port) meta.push(tr('mcw.summary.port') + ' ' + srv.port);
     return '<div class="mcw-done">' +
       '<div class="mcw-done-icon"><i class="fa-solid fa-check"></i></div>' +
       '<h4 class="mcw-done-title">' + esc(tr('mcw.done.title')) + '</h4>' +
       '<div class="mcw-done-name">' + esc(srv.name || '') + '</div>' +
+      (meta.length ? '<div class="mcw-done-meta">' + esc(meta.join(' · ')) + '</div>' : '') +
       '<div class="mcw-note">' + esc(tr('mcw.done.hint')) + '</div>' +
       '</div>';
   }
@@ -263,7 +499,13 @@
     const foot = byId('mcw-foot');
     if (progress) progress.innerHTML = progressHtml();
     let content = '';
-    if (state.created) {
+    if (state.install && state.install.error) {
+      content = renderInstallError();
+    } else if (state.install && state.install.done) {
+      content = renderDone();
+    } else if (state.install) {
+      content = renderInstall();
+    } else if (state.created) {
       content = renderDone();
     } else {
       const step = currentStep();
@@ -274,7 +516,12 @@
       else if (step === 'summary') content = renderSummary();
     }
     if (body) body.innerHTML = content;
-    if (foot) foot.innerHTML = state.created ? renderDoneFoot() : renderFoot();
+    if (foot) {
+      if (state.install && (state.install.error || state.install.done)) foot.innerHTML = renderDoneFoot();
+      else if (state.install) foot.innerHTML = renderInstallFoot();
+      else if (state.created) foot.innerHTML = renderDoneFoot();
+      else foot.innerHTML = renderFoot();
+    }
     bindStepEvents();
   }
 
@@ -395,10 +642,33 @@
   }
 
   function createServer() {
-    if (state.creating) return;
+    if (state.creating || state.install) return;
     if (!validateConfig(true)) { render(); return; }
+    const runId = state.runId;
+    const vInfo = state.versions && Array.isArray(state.versions.versions)
+      ? state.versions.versions.find(function (v) { return v.id === state.version; }) : null;
+    const inst = {
+      server: null,
+      type: state.type,
+      version: state.version,
+      label: (state.type === 'paper' ? 'Paper' : 'Vanilla') + ' ' + state.version,
+      java: vInfo && vInfo.java ? Number(vInfo.java) : null,
+      memoryMb: Number(state.form.memoryMb),
+      port: Number(state.form.port),
+      stage: 'prep',
+      progress: 6,
+      downloadPct: null,
+      done: false,
+      error: '',
+      errorDetail: '',
+      failures: 0,
+      startedAt: Date.now(),
+      timer: null
+    };
     state.creating = true;
     state.error = '';
+    state.created = null;
+    state.install = inst;
     render();
     const payload = {
       agentId: state.deviceId,
@@ -421,11 +691,21 @@
         return data;
       });
     }).then(function (data) {
+      if (!state.open || runId !== state.runId || state.install !== inst) return;
       state.creating = false;
       state.created = data;
-      render();
+      inst.server = data.server || {
+        name: state.form.name, type: state.type, version: state.version,
+        memoryMb: inst.memoryMb, port: inst.port
+      };
+      inst.progress = Math.max(inst.progress || 0, 8);
+      updateInstallDom(inst);
+      startInstallPolling(inst);
     }).catch(function (err) {
+      if (!state.open || runId !== state.runId || state.install !== inst) return;
       state.creating = false;
+      state.install = null;
+      state.created = null;
       state.error = (tr('mcw.createError') + ' ' + (err.message || '')).trim();
       render();
     });
@@ -455,6 +735,8 @@
     const modal = byId('modal-mc-wizard');
     if (!modal) return;
     if (typeof window.closeSidebar === 'function') window.closeSidebar();
+    stopInstallTimer();
+    state.runId = (state.runId || 0) + 1;
     state.open = true;
     state.stepIndex = 0;
     state.steps = ['device', 'type', 'version', 'config', 'summary'];
@@ -470,6 +752,7 @@
     state.creating = false;
     state.error = '';
     state.created = null;
+    state.install = null;
     state.form = { name: '', memoryMb: 1024, port: 25565, maxPlayers: 20, difficulty: 'normal', gamemode: 'survival' };
     state.suggestedMb = 1024;
     state.memoryTouched = false;
@@ -502,8 +785,11 @@
   };
 
   window.closeMcWizard = function () {
-    if (state.creating) return;
+    stopInstallTimer();
+    state.runId = (state.runId || 0) + 1;
     state.open = false;
+    state.creating = false;
+    state.install = null;
     state.created = null;
     const modal = byId('modal-mc-wizard');
     if (modal) modal.classList.add('hidden');
@@ -523,7 +809,7 @@
       if (e.target === modal) window.closeMcWizard();
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && state.open && !state.creating) window.closeMcWizard();
+      if (e.key === 'Escape' && state.open) window.closeMcWizard();
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
