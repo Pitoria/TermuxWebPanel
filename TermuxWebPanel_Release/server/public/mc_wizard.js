@@ -133,10 +133,6 @@
       html += '<button type="button" class="mcw-chip' + sel + '" data-version="' + esc(v.id) + '"><span>' + esc(v.id) + '</span>' + java + '</button>';
     });
     html += '</div>';
-    const cur = list.find(function (v) { return v.id === state.version; });
-    if (cur && cur.java) {
-      html += '<div class="mcw-version-meta">' + esc(tr('mcw.version.java', { v: cur.java })) + '</div>';
-    }
     return html;
   }
 

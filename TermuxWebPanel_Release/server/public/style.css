@@ -2011,7 +2011,7 @@ html[data-theme="light"] .btn-primary { box-shadow: 0 6px 16px rgba(8, 145, 178,
 
 .settings-modal { max-width: 380px; }
 .settings-list { padding: 10px; display: flex; flex-direction: column; gap: 2px; }
-.settings-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: transparent; border: none; border-radius: 10px; color: var(--text-main); font-family: inherit; font-size: 0.93rem; font-weight: 600; text-align: left; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+.settings-row { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 12px 14px; background: transparent; border: none; border-radius: 10px; color: var(--text-main); font-family: inherit; font-size: 0.93rem; font-weight: 600; text-align: left; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
 .settings-row i { width: 18px; text-align: center; color: var(--text-muted); font-size: 0.95rem; }
 .settings-row:hover { background: var(--hover-bg); }
 .settings-row:hover i { color: var(--text-main); }
@@ -2052,10 +2052,10 @@ html[data-theme="light"] .btn-primary { box-shadow: 0 6px 16px rgba(8, 145, 178,
 .mcw-type-desc { font-size: 0.78rem; color: var(--text-muted); }
 .mcw-tag { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 800; color: var(--accent-emerald); background: rgba(16, 185, 129, 0.12); padding: 2px 6px; border-radius: 99px; }
 .mcw-versions { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; max-height: 230px; overflow-y: auto; padding-right: 2px; }
-.mcw-chip { padding: 9px 6px; border-radius: 10px; border: 1px solid var(--border-color); background: transparent; color: var(--text-main); font-family: var(--font-mono); font-size: 0.8rem; cursor: pointer; text-align: center; transition: border-color 0.15s ease, background 0.15s ease; }
+.mcw-chip { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.25; padding: 8px 4px; border-radius: 10px; border: 1px solid var(--border-color); background: transparent; color: var(--text-main); font-family: var(--font-mono); font-size: 0.8rem; cursor: pointer; text-align: center; transition: border-color 0.15s ease, background 0.15s ease; }
 .mcw-chip:hover { border-color: var(--border-strong); background: var(--hover-bg); }
 .mcw-chip.selected { border-color: var(--accent-blue); background: rgba(59, 130, 246, 0.1); }
-.mcw-chip-java { display: block; font-family: var(--font-family); font-size: 0.6rem; color: var(--text-muted); margin-top: 2px; }
+.mcw-chip-java { display: block; font-family: var(--font-family); font-size: 0.6rem; line-height: 1.2; color: var(--text-muted); white-space: nowrap; }
 .mcw-version-meta { margin-top: 12px; font-size: 0.76rem; color: var(--text-muted); }
 .mcw-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .mcw-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

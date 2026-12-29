@@ -301,6 +301,15 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     return [
       '#!/usr/bin/env bash',
       'set -u',
+      'if ! command -v java >/dev/null 2>&1; then',
+      '  echo "[TWP] Java no esta instalado. Instala Java ' + javaNote + '+ (ej: pkg install openjdk-' + javaNote + ') y volve a iniciar."',
+      '  sleep 30',
+      '  exit 1',
+      'fi',
+      'JAVA_MAJOR=$(java -version 2>&1 | head -n 1 | sed -E \'s/.*version "([0-9]+).*/\\1/\')',
+      'if [ -n "$JAVA_MAJOR" ] && [ "$JAVA_MAJOR" -lt ' + javaNote + ' ] 2>/dev/null; then',
+      '  echo "[TWP] Aviso: Java $JAVA_MAJOR detectado, se recomienda Java ' + javaNote + '+."',
+      'fi',
       'if [ ! -f server.jar ]; then',
       '  echo "[TWP] Descargando ' + opts.label + '..."',
       '  if command -v curl >/dev/null 2>&1; then',
@@ -313,7 +322,6 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       '  [ -f server.jar.part ] && mv server.jar.part server.jar',
       'fi',
       'if [ ! -f server.jar ]; then echo "[TWP] No se pudo descargar el servidor."; sleep 30; exit 1; fi',
-      'if ! command -v java >/dev/null 2>&1; then echo "[TWP] Java no esta instalado. Instala Java ' + javaNote + '+ (ej: pkg install openjdk-' + javaNote + ') y volve a iniciar."; sleep 30; exit 1; fi',
       'exec java ' + flags + ' -Xms' + Math.min(Number(opts.memoryMb) || 1024, 512) + 'M -Xmx' + (Number(opts.memoryMb) || 1024) + 'M -jar server.jar nogui'
     ].join('\n') + '\n';
   }

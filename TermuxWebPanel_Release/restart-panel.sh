@@ -4,7 +4,8 @@ export PATH=/data/data/com.termux/files/usr/bin:$PATH
 H=/data/data/com.termux/files/home
 SRV="$H/TermuxWebPanel/server"
 LOG="$H/TermuxWebPanel/panel-restart.log"
-exec >>"$LOG" 2>&1
+trap '' HUP
+exec </dev/null >>"$LOG" 2>&1
 echo "=== reinicio del panel: $(date) ==="
 
 tmux kill-session -t panel 2>/dev/null
