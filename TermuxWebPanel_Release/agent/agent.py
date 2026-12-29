@@ -47,7 +47,7 @@ class TermuxAgent:
         self.last_cpu_idle = 0
         self.last_cpu_total = 0
         
-        self.version = "1.1.1"
+        self.version = "1.1.2"
         
         # Cache de Termux:API (bateria/temperatura). Si la app Termux:API no
         # esta instalada, termux-battery-status queda colgado y deja procesos
@@ -432,11 +432,15 @@ class TermuxAgent:
 
     # FILE OPERATIONS CONTROLLER
     def handle_file_op(self, op, path, req_id, msg):
+        # Las rutas relativas (incluido '.' = Termux Home y './carpeta') se
+        # resuelven contra el home del usuario, no contra el CWD del agente
+        # (el agente puede estar corriendo desde ~/TermuxWebPanel).
         base_dir = os.path.expanduser('~')
-        if not os.path.isabs(path) and not path.startswith('.'):
-            full_path = os.path.abspath(os.path.join(base_dir, path))
-        else:
+        path = path or '.'
+        if os.path.isabs(path):
             full_path = os.path.abspath(path)
+        else:
+            full_path = os.path.abspath(os.path.join(base_dir, path))
         
         response = {"type": "file_op_res", "reqId": req_id, "success": True}
         
