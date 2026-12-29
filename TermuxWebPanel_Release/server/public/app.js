@@ -169,7 +169,8 @@ const I18N = {
     'nav.consolas': 'CONSOLAS',
     'nav.services': 'Servicios',
     'nav.servers': 'SERVIDORES',
-    'nav.newServer': 'Nuevo Servidor',
+    'nav.newServer': 'Nuevo servidor',
+    'nav.settings': 'Configuraciones',
     'nav.appearance': 'Apariencia',
     'nav.users': 'Usuarios',
     'nav.updateAgents': 'Actualizar Agentes',
@@ -179,7 +180,7 @@ const I18N = {
     'dashboard.welcomeTitle': 'Bienvenido al Panel de Gestión',
     'dashboard.welcomeSubtitle': 'Maneja todos tus servidores basados en Termux desde un solo lugar de forma centralizada.',
     'dashboard.empty': 'No tienes ningún servidor registrado.',
-    'dashboard.emptyHint': 'Presiona "Nuevo Servidor" en el menú inferior para agregar uno.',
+    'dashboard.emptyHint': 'Presioná "Nuevo servidor" en el menú inferior para crear uno.',
     'dashboard.added': 'Agregado:',
 
     'topbar.buttons': 'Botones',
@@ -339,6 +340,58 @@ const I18N = {
     'updateAll.done': 'Orden de actualización enviada con éxito a {count} agentes.',
     'updateAll.error': 'Error al actualizar agentes: ',
 
+    'settings.title': 'Configuraciones',
+    'settings.addDevice': 'Agregar dispositivo',
+
+    'mcw.title': 'Nuevo servidor',
+    'mcw.back': 'Atrás',
+    'mcw.next': 'Siguiente',
+    'mcw.create': 'Crear servidor',
+    'mcw.creating': 'Creando...',
+    'mcw.close': 'Cerrar',
+    'mcw.device.title': '¿En qué dispositivo?',
+    'mcw.device.none': 'No hay dispositivos conectados. Agregá uno desde Configuraciones → Agregar dispositivo.',
+    'mcw.device.free': '{ram} libres · {disk} disco',
+    'mcw.type.title': '¿Qué tipo de servidor?',
+    'mcw.type.paperDesc': 'Rendimiento y plugins',
+    'mcw.type.vanillaDesc': 'Minecraft original',
+    'mcw.type.recommended': 'Recomendado',
+    'mcw.version.title': 'Elegí la versión',
+    'mcw.version.loading': 'Cargando versiones...',
+    'mcw.version.error': 'No se pudieron cargar las versiones.',
+    'mcw.version.java': 'Java {v}+',
+    'mcw.config.title': 'Ajustes del servidor',
+    'mcw.config.name': 'Nombre',
+    'mcw.config.namePlaceholder': 'Mi servidor',
+    'mcw.config.memory': 'Memoria',
+    'mcw.config.suggested': 'Sugerido: {ram}',
+    'mcw.config.port': 'Puerto',
+    'mcw.config.players': 'Jugadores máx.',
+    'mcw.config.difficulty': 'Dificultad',
+    'mcw.config.gamemode': 'Modo de juego',
+    'mcw.diff.peaceful': 'Pacífico',
+    'mcw.diff.easy': 'Fácil',
+    'mcw.diff.normal': 'Normal',
+    'mcw.diff.hard': 'Difícil',
+    'mcw.mode.survival': 'Supervivencia',
+    'mcw.mode.creative': 'Creativo',
+    'mcw.mode.adventure': 'Aventura',
+    'mcw.mode.spectator': 'Espectador',
+    'mcw.summary.name': 'Nombre',
+    'mcw.summary.device': 'Dispositivo',
+    'mcw.summary.type': 'Tipo',
+    'mcw.summary.memory': 'Memoria',
+    'mcw.summary.port': 'Puerto',
+    'mcw.summary.players': 'Jugadores',
+    'mcw.summary.optimization': 'Optimización',
+    'mcw.summary.optimizationValue': 'distancia {view} · simulación {sim}',
+    'mcw.summary.note': 'Se descarga y se inicia automáticamente.',
+    'mcw.invalid': 'Completá nombre, puerto y jugadores.',
+    'mcw.createError': 'No se pudo crear el servidor.',
+    'mcw.done.title': 'Servidor creado',
+    'mcw.done.hint': 'Se está iniciando en segundo plano.',
+    'mcw.done.console': 'Ver consola',
+
     'server.deleteConfirm': '¿Estás seguro de que deseas eliminar permanentemente el servidor "{name}"? Se revocará el acceso y se desconectará el celular de inmediato.',
     'server.deleteError': 'Error al eliminar servidor',
 
@@ -478,7 +531,8 @@ const I18N = {
     'nav.consolas': 'CONSOLES',
     'nav.services': 'Services',
     'nav.servers': 'SERVERS',
-    'nav.newServer': 'New Server',
+    'nav.newServer': 'New server',
+    'nav.settings': 'Settings',
     'nav.appearance': 'Appearance',
     'nav.users': 'Users',
     'nav.updateAgents': 'Update Agents',
@@ -488,7 +542,7 @@ const I18N = {
     'dashboard.welcomeTitle': 'Welcome to the Management Panel',
     'dashboard.welcomeSubtitle': 'Manage all your Termux-based servers from one centralized place.',
     'dashboard.empty': 'You have no servers registered yet.',
-    'dashboard.emptyHint': 'Press "New Server" in the bottom menu to add one.',
+    'dashboard.emptyHint': 'Press "New server" in the bottom menu to create one.',
     'dashboard.added': 'Added:',
 
     'topbar.buttons': 'Buttons',
@@ -647,6 +701,58 @@ const I18N = {
     'updateAll.updating': 'Updating...',
     'updateAll.done': 'Update order successfully sent to {count} agents.',
     'updateAll.error': 'Error updating agents: ',
+
+    'settings.title': 'Settings',
+    'settings.addDevice': 'Add device',
+
+    'mcw.title': 'New server',
+    'mcw.back': 'Back',
+    'mcw.next': 'Next',
+    'mcw.create': 'Create server',
+    'mcw.creating': 'Creating...',
+    'mcw.close': 'Close',
+    'mcw.device.title': 'Which device?',
+    'mcw.device.none': 'No devices are online. Add one from Settings → Add device.',
+    'mcw.device.free': '{ram} free · {disk} disk',
+    'mcw.type.title': 'Server type',
+    'mcw.type.paperDesc': 'Performance and plugins',
+    'mcw.type.vanillaDesc': 'Vanilla Minecraft',
+    'mcw.type.recommended': 'Recommended',
+    'mcw.version.title': 'Choose a version',
+    'mcw.version.loading': 'Loading versions...',
+    'mcw.version.error': 'Could not load versions.',
+    'mcw.version.java': 'Java {v}+',
+    'mcw.config.title': 'Server setup',
+    'mcw.config.name': 'Name',
+    'mcw.config.namePlaceholder': 'My server',
+    'mcw.config.memory': 'Memory',
+    'mcw.config.suggested': 'Suggested: {ram}',
+    'mcw.config.port': 'Port',
+    'mcw.config.players': 'Max players',
+    'mcw.config.difficulty': 'Difficulty',
+    'mcw.config.gamemode': 'Game mode',
+    'mcw.diff.peaceful': 'Peaceful',
+    'mcw.diff.easy': 'Easy',
+    'mcw.diff.normal': 'Normal',
+    'mcw.diff.hard': 'Hard',
+    'mcw.mode.survival': 'Survival',
+    'mcw.mode.creative': 'Creative',
+    'mcw.mode.adventure': 'Adventure',
+    'mcw.mode.spectator': 'Spectator',
+    'mcw.summary.name': 'Name',
+    'mcw.summary.device': 'Device',
+    'mcw.summary.type': 'Type',
+    'mcw.summary.memory': 'Memory',
+    'mcw.summary.port': 'Port',
+    'mcw.summary.players': 'Players',
+    'mcw.summary.optimization': 'Optimization',
+    'mcw.summary.optimizationValue': 'view distance {view} · simulation {sim}',
+    'mcw.summary.note': 'It downloads and starts automatically.',
+    'mcw.invalid': 'Fill in name, port and players.',
+    'mcw.createError': 'Could not create the server.',
+    'mcw.done.title': 'Server created',
+    'mcw.done.hint': 'Starting in the background.',
+    'mcw.done.console': 'Open console',
 
     'server.deleteConfirm': 'Are you sure you want to permanently delete the server "{name}"? Access will be revoked and the phone will be disconnected immediately.',
     'server.deleteError': 'Error deleting server',
@@ -845,6 +951,9 @@ function applyTranslations() {
   updateDynamicLanguage();
   if (typeof window.refreshGameServersLanguage === 'function') {
     window.refreshGameServersLanguage();
+  }
+  if (typeof window.refreshMcWizardLanguage === 'function') {
+    window.refreshMcWizardLanguage();
   }
   if (typeof refreshActiveUsersLanguage === 'function') {
     refreshActiveUsersLanguage();
@@ -1370,8 +1479,10 @@ function applyRoleRestrictions() {
     }
   }
 
+  const btnNewServer = document.getElementById('btn-new-server');
   if (role === 'viewer') {
     if (btnAddServer) btnAddServer.classList.add('hidden');
+    if (btnNewServer) btnNewServer.classList.add('hidden');
     if (btnDeleteServer) btnDeleteServer.classList.add('hidden');
     
     const fileActions = document.querySelector('.file-actions');
@@ -1393,6 +1504,7 @@ function applyRoleRestrictions() {
     if (style) style.remove();
     
     if (btnAddServer) btnAddServer.classList.remove('hidden');
+    if (btnNewServer) btnNewServer.classList.remove('hidden');
   }
 }
 
@@ -3330,3 +3442,39 @@ btnSaveQb?.addEventListener('click', async () => {
     alert(t('qb.connectionError'));
   }
 });
+
+// ==========================================
+// CONFIGURACIONES (modal)
+// ==========================================
+(function initSettingsModal() {
+  const modal = document.getElementById('modal-settings');
+  const openBtn = document.getElementById('btn-settings');
+  const closeBtn = document.getElementById('btn-close-settings');
+  if (!modal || !openBtn) return;
+
+  function openSettings() {
+    modal.classList.remove('hidden');
+  }
+  function closeSettings() {
+    modal.classList.add('hidden');
+  }
+
+  window.openSettingsModal = openSettings;
+  window.closeSettingsModal = closeSettings;
+
+  openBtn.addEventListener('click', () => {
+    if (typeof window.closeSidebar === 'function') window.closeSidebar();
+    openSettings();
+  });
+  if (closeBtn) closeBtn.addEventListener('click', closeSettings);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeSettings();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeSettings();
+  });
+  ['btn-add-server', 'btn-manage-users', 'btn-appearance', 'btn-update-all'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', closeSettings);
+  });
+})();

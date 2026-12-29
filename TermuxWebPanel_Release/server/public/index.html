@@ -41,7 +41,7 @@
   <!-- xterm.css -->
   <link rel="stylesheet" href="libs/xterm/xterm.css">
   <!-- CSS Personalizado -->
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -93,11 +93,8 @@
       </nav>
 
       <div class="sidebar-footer">
-        <button id="btn-add-server" class="btn-sidebar"><i class="fa-solid fa-plus-circle"></i> <span data-i18n="nav.newServer">Nuevo Servidor</span></button>
-        <button id="btn-manage-users" class="btn-sidebar"><i class="fa-solid fa-users-gear"></i> <span data-i18n="nav.users">Usuarios</span></button>
-        <button id="btn-appearance" class="btn-sidebar"><i class="fa-solid fa-palette"></i> <span data-i18n="nav.appearance">Apariencia</span></button>
-        <button id="btn-update-all" class="btn-sidebar"><i class="fa-solid fa-cloud-arrow-up"></i> <span data-i18n="nav.updateAgents">Actualizar Agentes</span></button>
-        <button id="btn-logout" class="btn-sidebar btn-danger-link"><i class="fa-solid fa-sign-out-alt"></i> <span data-i18n="nav.logout">Salir</span></button>
+        <button id="btn-new-server" class="btn-sidebar btn-sidebar-primary" type="button"><i class="fa-solid fa-plus"></i> <span data-i18n="nav.newServer">Nuevo servidor</span></button>
+        <button id="btn-settings" class="btn-sidebar btn-sidebar-quiet" type="button"><i class="fa-solid fa-gear"></i> <span data-i18n="nav.settings">Configuraciones</span></button>
       </div>
     </aside>
 
@@ -373,6 +370,37 @@
     </div>
 
   </main>
+  </div>
+
+  <!-- MODAL: CONFIGURACIONES -->
+  <div id="modal-settings" class="modal hidden">
+    <div class="modal-content settings-modal">
+      <div class="modal-header">
+        <h3 data-i18n="settings.title">Configuraciones</h3>
+        <button class="btn-close-modal" id="btn-close-settings" type="button"><i class="fa-solid fa-times"></i></button>
+      </div>
+      <div class="settings-list">
+        <button id="btn-add-server" class="settings-row" type="button"><i class="fa-solid fa-mobile-screen-button"></i> <span data-i18n="settings.addDevice">Agregar dispositivo</span></button>
+        <button id="btn-manage-users" class="settings-row" type="button"><i class="fa-solid fa-users-gear"></i> <span data-i18n="nav.users">Usuarios</span></button>
+        <button id="btn-appearance" class="settings-row" type="button"><i class="fa-solid fa-palette"></i> <span data-i18n="nav.appearance">Apariencia</span></button>
+        <button id="btn-update-all" class="settings-row" type="button"><i class="fa-solid fa-cloud-arrow-up"></i> <span data-i18n="nav.updateAgents">Actualizar Agentes</span></button>
+        <div class="settings-divider"></div>
+        <button id="btn-logout" class="settings-row settings-row-danger" type="button"><i class="fa-solid fa-arrow-right-from-bracket"></i> <span data-i18n="nav.logout">Salir</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: MAGO NUEVO SERVIDOR MINECRAFT -->
+  <div id="modal-mc-wizard" class="modal hidden">
+    <div class="mcw-modal" role="dialog" aria-modal="true" aria-labelledby="mcw-title">
+      <div class="mcw-head">
+        <h3 id="mcw-title" class="mcw-title" data-i18n="mcw.title">Nuevo servidor</h3>
+        <button id="mcw-close" class="mcw-close" type="button" aria-label="Cerrar"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="mcw-progress" class="mcw-progress"></div>
+      <div id="mcw-body" class="mcw-body"></div>
+      <div id="mcw-foot" class="mcw-foot"></div>
+    </div>
   </div>
 
   <!-- MODAL: AGREGAR SERVIDOR -->
@@ -660,8 +688,10 @@ curl -o agent.py http://<span class="server-host-placeholder">localhost:3000</sp
   <script src="libs/xterm/xterm.js"></script>
   <script src="libs/xterm/xterm-addon-fit.js"></script>
   <!-- App JS -->
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
   <!-- Game Servers Logic -->
   <script src="game_servers.js?v=6"></script>
+  <!-- Mago Nuevo Servidor -->
+  <script src="mc_wizard.js?v=1"></script>
 </body>
 </html>

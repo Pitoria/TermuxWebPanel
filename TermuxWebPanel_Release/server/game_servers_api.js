@@ -3,6 +3,7 @@ const router = express.Router();
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 const { exec } = require('child_process');
 const util = require('util');
 const execPromise = util.promisify(exec);
@@ -148,7 +149,294 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     }
   }
 
+  // ---------- Mago de servidores Minecraft ----------
+
+  const MC_CACHE_TTL = 10 * 60 * 1000;
+  const mcCache = new Map();
+
+  async function fetchJson(url, timeoutMs = 15000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, {
+        headers: {
+          'User-Agent': 'TermuxWebPanel/1.1 (+https://github.com/Pitoria/TermuxWebPanel)',
+          'Accept': 'application/json'
+        },
+        signal: ctrl.signal
+      });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      return await resp.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function cachedMc(key, fn) {
+    const hit = mcCache.get(key);
+    if (hit && Date.now() - hit.at < MC_CACHE_TTL) return hit.promise;
+    const promise = fn().catch(err => { mcCache.delete(key); throw err; });
+    mcCache.set(key, { at: Date.now(), promise });
+    return promise;
+  }
+
+  function seg(v) { return encodeURIComponent(String(v)); }
+
+  async function getPaperVersions() {
+    return cachedMc('paper', async () => {
+      const project = await fetchJson('https://fill.papermc.io/v3/projects/paper');
+      const groups = project.versions || {};
+      const picked = [];
+      for (const group of Object.keys(groups)) {
+        for (const v of (groups[group] || [])) {
+          if (/-rc|-pre|snapshot/i.test(v)) continue;
+          picked.push({ id: v, group });
+          if (picked.length >= 24) break;
+        }
+        if (picked.length >= 24) break;
+      }
+      const usedGroups = [...new Set(picked.map(p => p.group))];
+      const javaByGroup = {};
+      await Promise.all(usedGroups.map(async (g) => {
+        try {
+          const info = await fetchJson('https://fill.papermc.io/v3/projects/paper/versions/' + seg(g));
+          const min = info && info.version && info.version.java && info.version.java.version && info.version.java.version.minimum;
+          if (min) javaByGroup[g] = Number(min);
+        } catch (e) { /* sin dato de java */ }
+      }));
+      const versions = picked.map(p => ({ id: p.id, java: javaByGroup[p.group] || null }));
+      return { type: 'paper', latest: versions[0] ? versions[0].id : null, versions };
+    });
+  }
+
+  async function getVanillaVersions() {
+    return cachedMc('vanilla', async () => {
+      const manifest = await fetchJson('https://launchermeta.mojang.com/mc/game/version_manifest_v2.json');
+      const releases = (manifest.versions || []).filter(v => v.type === 'release').slice(0, 18);
+      const versions = await Promise.all(releases.map(async v => {
+        let java = null;
+        try {
+          const info = await fetchJson(v.url);
+          if (info && info.javaVersion && info.javaVersion.majorVersion) java = Number(info.javaVersion.majorVersion);
+        } catch (e) { /* sin dato de java */ }
+        return { id: v.id, java };
+      }));
+      const latest = (manifest.latest && manifest.latest.release) || (versions[0] && versions[0].id) || null;
+      return { type: 'vanilla', latest, versions };
+    });
+  }
+
+  async function resolvePaperDownload(version) {
+    const base = 'https://fill.papermc.io/v3/projects/paper/versions/' + seg(version);
+    const info = await fetchJson(base);
+    const build = await fetchJson(base + '/builds/latest');
+    const dl = build && build.downloads && build.downloads['server:default'];
+    if (!dl || !dl.url) throw new Error('No se encontro una build de Paper para ' + version);
+    const javaInfo = info && info.version && info.version.java ? info.version.java : {};
+    const minJava = javaInfo.version && javaInfo.version.minimum ? Number(javaInfo.version.minimum) : null;
+    const flags = javaInfo.flags && Array.isArray(javaInfo.flags.recommended) ? javaInfo.flags.recommended : [];
+    return { url: dl.url, filename: dl.name || 'server.jar', sha256: dl.checksums && dl.checksums.sha256, java: minJava, flags, buildId: build.id };
+  }
+
+  async function resolveVanillaDownload(version) {
+    const manifest = await fetchJson('https://launchermeta.mojang.com/mc/game/version_manifest_v2.json');
+    const entry = (manifest.versions || []).find(v => v.id === version);
+    if (!entry) throw new Error('Version de Vanilla no encontrada: ' + version);
+    const info = await fetchJson(entry.url);
+    const dl = info && info.downloads && info.downloads.server;
+    if (!dl || !dl.url) throw new Error('Minecraft Vanilla ' + version + ' no tiene descarga de servidor');
+    const minJava = info.javaVersion && info.javaVersion.majorVersion ? Number(info.javaVersion.majorVersion) : null;
+    const flags = [
+      '-XX:+UseG1GC', '-XX:+ParallelRefProcEnabled', '-XX:MaxGCPauseMillis=200',
+      '-XX:+UnlockExperimentalVMOptions', '-XX:+DisableExplicitGC', '-XX:+AlwaysPreTouch',
+      '-XX:G1NewSizePercent=30', '-XX:G1MaxNewSizePercent=40', '-XX:G1HeapRegionSize=8M',
+      '-XX:G1ReservePercent=20', '-XX:G1HeapWastePercent=5', '-XX:G1MixedGCCountTarget=4',
+      '-XX:InitiatingHeapOccupancyPercent=15', '-XX:G1MixedGCLiveThresholdPercent=90',
+      '-XX:G1RSetUpdatingPauseTimePercent=5', '-XX:SurvivorRatio=32', '-XX:+PerfDisableSharedMem',
+      '-XX:MaxTenuringThreshold=1'
+    ];
+    return { url: dl.url, filename: 'server.jar', sha1: dl.sha1, java: minJava, flags };
+  }
+
+  function mcSlugify(name) {
+    const base = String(name || '').toLowerCase().normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24);
+    return base || 'server';
+  }
+
+  function propsValue(v) {
+    return String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim();
+  }
+
+  function buildServerProperties(opts) {
+    return [
+      '#Minecraft server properties',
+      '#Generado por TermuxWebPanel',
+      'level-name=world',
+      'server-port=' + opts.port,
+      'max-players=' + opts.maxPlayers,
+      'difficulty=' + opts.difficulty,
+      'gamemode=' + opts.gamemode,
+      'motd=' + propsValue(opts.name),
+      'online-mode=true',
+      'pvp=true',
+      'white-list=false',
+      'enable-command-block=false',
+      'view-distance=6',
+      'simulation-distance=4',
+      'enable-status=true'
+    ].join('\n') + '\n';
+  }
+
+  function shQuote(v) {
+    return "'" + String(v).replace(/'/g, "'\\''") + "'";
+  }
+
+  function buildStartScript(opts) {
+    const flags = (opts.flags || []).join(' ');
+    const javaNote = opts.java || 21;
+    return [
+      '#!/usr/bin/env bash',
+      'set -u',
+      'if [ ! -f server.jar ]; then',
+      '  echo "[TWP] Descargando ' + opts.label + '..."',
+      '  if command -v curl >/dev/null 2>&1; then',
+      '    curl -fL --retry 3 --connect-timeout 15 -o server.jar.part ' + shQuote(opts.url) + ' || rm -f server.jar.part',
+      '  elif command -v wget >/dev/null 2>&1; then',
+      '    wget -O server.jar.part ' + shQuote(opts.url) + ' || rm -f server.jar.part',
+      '  else',
+      '    echo "[TWP] Falta curl o wget en el dispositivo"',
+      '  fi',
+      '  [ -f server.jar.part ] && mv server.jar.part server.jar',
+      'fi',
+      'if [ ! -f server.jar ]; then echo "[TWP] No se pudo descargar el servidor."; sleep 30; exit 1; fi',
+      'if ! command -v java >/dev/null 2>&1; then echo "[TWP] Java no esta instalado. Instala Java ' + javaNote + '+ (ej: pkg install openjdk-' + javaNote + ') y volve a iniciar."; sleep 30; exit 1; fi',
+      'exec java ' + flags + ' -Xms' + Math.min(Number(opts.memoryMb) || 1024, 512) + 'M -Xmx' + (Number(opts.memoryMb) || 1024) + 'M -jar server.jar nogui'
+    ].join('\n') + '\n';
+  }
+
+  function agentFileOp(agent, op, relPath, extra) {
+    return agentRequest(agent, {
+      type: 'file_op',
+      op,
+      path: relPath,
+      ...(extra || {}),
+      reqId: 'mcw_' + newReqId()
+    }, 20000);
+  }
+
   // ---------- Rutas ----------
+
+  // Versiones disponibles para el mago
+  router.get('/wizard/versions', async (req, res) => {
+    const type = String(req.query.type || '').toLowerCase();
+    if (type !== 'paper' && type !== 'vanilla') return res.status(400).json({ error: 'Tipo invalido' });
+    try {
+      const data = type === 'paper' ? await getPaperVersions() : await getVanillaVersions();
+      res.json(data);
+    } catch (e) {
+      res.status(502).json({ error: 'No se pudieron obtener las versiones: ' + e.message });
+    }
+  });
+
+  // Crear servidor Minecraft (instala archivos y lo inicia en tmux)
+  router.post('/wizard/create', requireAdmin, async (req, res) => {
+    try {
+      const body = req.body || {};
+      const agentId = String(body.agentId || '').trim();
+      const name = String(body.name || '').trim().slice(0, 40);
+      const type = String(body.type || '').toLowerCase();
+      const version = String(body.version || '').trim();
+      let memoryMb = Math.round(Number(body.memoryMb));
+      let port = Math.round(Number(body.port));
+      let maxPlayers = Math.round(Number(body.maxPlayers));
+      const difficulty = ['peaceful', 'easy', 'normal', 'hard'].includes(body.difficulty) ? body.difficulty : 'normal';
+      const gamemode = ['survival', 'creative', 'adventure', 'spectator'].includes(body.gamemode) ? body.gamemode : 'survival';
+
+      if (!agentId) return res.status(400).json({ success: false, error: 'Elegi un dispositivo' });
+      if (!name) return res.status(400).json({ success: false, error: 'Falta el nombre del servidor' });
+      if (type !== 'paper' && type !== 'vanilla') return res.status(400).json({ success: false, error: 'Tipo de servidor invalido' });
+      if (!/^[A-Za-z0-9._-]+$/.test(version)) return res.status(400).json({ success: false, error: 'Version invalida' });
+      if (!Number.isFinite(memoryMb)) memoryMb = 1024;
+      memoryMb = Math.max(256, Math.min(16384, Math.round(memoryMb / 128) * 128));
+      if (!Number.isFinite(port)) port = 25565;
+      if (port < 1024 || port > 65535) return res.status(400).json({ success: false, error: 'Puerto invalido (1024-65535)' });
+      if (!Number.isFinite(maxPlayers)) maxPlayers = 20;
+      maxPlayers = Math.max(1, Math.min(200, maxPlayers));
+
+      const agent = getAgent(agentId);
+      if (!agent) return res.status(400).json({ success: false, error: 'El dispositivo no esta conectado' });
+
+      const dl = type === 'paper' ? await resolvePaperDownload(version) : await resolveVanillaDownload(version);
+
+      const current = getGameServersConfig();
+      const usedIds = new Set(current.map(s => s.id));
+      const usedSessions = new Set(current.map(s => s.tmuxSession));
+      const baseSlug = mcSlugify(name);
+      let slug = baseSlug;
+      let n = 2;
+      while (usedIds.has('mc-' + slug) || usedSessions.has('mc-' + slug)) {
+        slug = baseSlug.slice(0, 20) + '-' + n;
+        n++;
+      }
+      const id = 'mc-' + slug;
+      const session = id;
+      const relDir = 'mc-servers/' + slug;
+      const startCommand = 'bash start.sh';
+      const label = (type === 'paper' ? 'Paper' : 'Vanilla') + ' ' + version;
+
+      const files = {
+        'eula.txt': 'eula=true\n',
+        'server.properties': buildServerProperties({ name, port, maxPlayers, difficulty, gamemode }),
+        'start.sh': buildStartScript({ url: dl.url, label, version, flags: dl.flags, java: dl.java, memoryMb })
+      };
+
+      await agentFileOp(agent, 'mkdir', relDir);
+      for (const fname of Object.keys(files)) {
+        await agentFileOp(agent, 'write_text', relDir + '/' + fname, { content: files[fname] });
+      }
+
+      await agentRequest(agent, {
+        type: 'tmux_op',
+        action: 'start',
+        session,
+        startCommand: 'cd "' + relDir + '" && ' + startCommand,
+        reqId: 'mcw_' + newReqId()
+      }, 20000);
+
+      const entry = {
+        id,
+        name,
+        agentId,
+        tmuxSession: session,
+        startCommand,
+        stopCommand: 'stop',
+        directory: relDir,
+        type,
+        version,
+        port,
+        memoryMb,
+        maxPlayers,
+        difficulty,
+        gamemode,
+        java: dl.java || null,
+        createdAt: new Date().toISOString()
+      };
+      current.push(entry);
+      saveGameServersConfig(current);
+      logAudit(req, 'game_server_created', {
+        agent: agentId,
+        target: name + ' (' + session + ')',
+        detail: label + ' - ' + memoryMb + ' MB - puerto ' + port
+      });
+      res.json({ success: true, server: entry, directory: relDir, java: dl.java || null });
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message || 'No se pudo crear el servidor' });
+    }
+  });
 
   // Estado en tiempo real (agrupa por agente para no pedir N veces lo mismo)
   router.get('/status', async (req, res) => {
@@ -265,14 +553,19 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
         return res.json({ success: false, error: 'El agente ' + srv.agentId + ' está desconectado' });
       }
       try {
+        const relDir = !!srv.directory && !path.isAbsolute(srv.directory) && !srv.directory.startsWith('~');
+        let effectiveStart = srv.startCommand;
+        if (relDir && effectiveStart && !/^cd\s/.test(effectiveStart)) {
+          effectiveStart = 'cd "' + srv.directory.replace(/"/g, '\\"') + '" && ' + effectiveStart;
+        }
         const r = await agentRequest(agent, {
           type: 'tmux_op',
           action: action === 'command' ? 'send' : action,
           session: srv.tmuxSession,
           command: action === 'command' ? command : undefined,
-          startCommand: srv.startCommand,
+          startCommand: effectiveStart,
           stopCommand: srv.stopCommand,
-          directory: srv.directory,
+          directory: relDir ? '' : srv.directory,
           reqId: newReqId()
         }, 40000);
         logAudit(req, 'game_server_action', { agent: actionAgent, target: actionTarget, detail: actionDetail });
@@ -283,9 +576,10 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       }
     }
 
+    const localDir = (srv.directory && !path.isAbsolute(srv.directory) && !srv.directory.startsWith('~')) ? path.join(os.homedir(), srv.directory) : srv.directory;
     try {
       if (action === 'start') {
-        await execPromise(`tmux new-session -d -s ${srv.tmuxSession} -c ${srv.directory} "${srv.startCommand}"`);
+        await execPromise(`tmux new-session -d -s ${srv.tmuxSession} -c ${localDir} "${srv.startCommand}"`);
       } else if (action === 'stop') {
         if (srv.stopCommand) {
           await execPromise(`tmux send-keys -t ${srv.tmuxSession} "${srv.stopCommand}" ENTER`);
@@ -296,11 +590,11 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
         if (srv.stopCommand) {
           await execPromise(`tmux send-keys -t ${srv.tmuxSession} "${srv.stopCommand}" ENTER`);
           setTimeout(() => {
-            exec(`tmux new-session -d -s ${srv.tmuxSession} -c ${srv.directory} "${srv.startCommand}"`).catch(() => {});
+            exec(`tmux new-session -d -s ${srv.tmuxSession} -c ${localDir} "${srv.startCommand}"`).catch(() => {});
           }, 3000);
         } else {
           await execPromise(`tmux kill-session -t ${srv.tmuxSession}`);
-          await execPromise(`tmux new-session -d -s ${srv.tmuxSession} -c ${srv.directory} "${srv.startCommand}"`);
+          await execPromise(`tmux new-session -d -s ${srv.tmuxSession} -c ${localDir} "${srv.startCommand}"`);
         }
       } else if (action === 'command' && command) {
         await execPromise(`tmux send-keys -t ${srv.tmuxSession} "${command.replace(/"/g, '\\"')}" ENTER`);
