@@ -211,8 +211,28 @@ function tmuxHas(sess) {
   return spawnSync('tmux', ['has-session', '-t', sess], { stdio: 'ignore', timeout: 5000 }).status === 0;
 }
 
+function realOrResolved(p) {
+  try { return fs.realpathSync(p); } catch (e) { return path.resolve(p); }
+}
+
+function isPathInside(child, parent) {
+  const rel = path.relative(realOrResolved(parent), realOrResolved(child));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+// Solo consideramos "nuestras" las sesiones tmux creadas dentro de esta
+// instalacion (TWP_DIR). Asi nunca tocamos sesiones de otros servicios que
+// casualmente se llamen "panel" o "agent" (por ej. el panel de produccion).
+function tmuxHasOurs(sess) {
+  if (IS_WIN || !tmuxHas(sess)) return false;
+  const r = spawnSync('tmux', ['display-message', '-p', '-t', sess, '#{session_path}'], { encoding: 'utf8', timeout: 4000 });
+  const sp = r.status === 0 ? (r.stdout || '').trim() : '';
+  if (!sp) return false;
+  return isPathInside(sp, TWP_DIR);
+}
+
 function serviceKind(name) {
-  if (tmuxAvailable() && tmuxHas(sessionFor(name))) return 'tmux';
+  if (useTmux() && tmuxAvailable() && tmuxHasOurs(sessionFor(name))) return 'tmux';
   if (pidRunning(name)) return 'proceso';
   return '';
 }
@@ -235,9 +255,9 @@ function killPid(pid) {
 
 function stopService(name) {
   let was = false;
-  if (tmuxAvailable()) {
+  if (useTmux() && tmuxAvailable()) {
     const sess = sessionFor(name);
-    if (tmuxHas(sess)) {
+    if (tmuxHasOurs(sess)) {
       spawnSync('tmux', ['kill-session', '-t', sess], { stdio: 'ignore', timeout: 5000 });
       was = true;
     }
