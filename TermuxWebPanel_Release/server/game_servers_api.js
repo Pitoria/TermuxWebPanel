@@ -349,7 +349,93 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     return String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim();
   }
 
+  function formatUuidHex(hex) {
+    const h = String(hex || '').replace(/-/g, '').toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(h)) return null;
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+
+  function offlineUuid(name) {
+    const hash = crypto.createHash('md5').update('OfflinePlayer:' + name, 'utf8').digest();
+    hash[6] = (hash[6] & 0x0f) | 0x30;
+    hash[8] = (hash[8] & 0x3f) | 0x80;
+    return formatUuidHex(hash.toString('hex'));
+  }
+
+  function parsePlayerList(raw, label) {
+    const arr = Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(/[\s,;]+/);
+    const out = [];
+    const seen = new Set();
+    for (const item of arr) {
+      const n = String(item || '').trim();
+      if (!n) continue;
+      if (n.length > 32 || !/^[A-Za-z0-9_.-]+$/.test(n)) {
+        throw new Error('Nombre de jugador invalido en ' + label + ': ' + n.slice(0, 40));
+      }
+      const key = n.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(n);
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
+
+  async function lookupMojangUuid(name) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const resp = await fetch('https://api.mojang.com/users/profiles/minecraft/' + seg(name), {
+        headers: {
+          'User-Agent': 'TermuxWebPanel/1.1 (+https://github.com/Pitoria/TermuxWebPanel)',
+          'Accept': 'application/json'
+        },
+        signal: ctrl.signal
+      });
+      if (resp.status === 404) return { notFound: true };
+      if (!resp.ok) return { error: 'HTTP ' + resp.status };
+      const j = await resp.json();
+      const uuid = formatUuidHex(j && j.id);
+      if (!uuid) return { error: 'Respuesta invalida' };
+      return { uuid, name: String(j.name || name) };
+    } catch (e) {
+      return { error: e.message || 'error de red' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function resolvePlayerEntries(names, onlineMode) {
+    return Promise.all((names || []).map(async (name) => {
+      if (!onlineMode) return { uuid: offlineUuid(name), name };
+      const r = await lookupMojangUuid(name);
+      if (r.uuid) return { uuid: r.uuid, name: r.name };
+      if (r.notFound) throw new Error('Jugador no encontrado en Mojang: ' + name + ' (revisa el nombre o desactiva online-mode)');
+      return { uuid: offlineUuid(name), name };
+    }));
+  }
+
+  function buildOpsJson(players) {
+    return JSON.stringify((players || []).map(p => ({
+      uuid: p.uuid,
+      name: p.name,
+      level: 4,
+      bypassesPlayerLimit: false
+    })), null, 2) + '\n';
+  }
+
+  function buildWhitelistJson(players) {
+    return JSON.stringify((players || []).map(p => ({
+      uuid: p.uuid,
+      name: p.name
+    })), null, 2) + '\n';
+  }
+
   function buildServerProperties(opts) {
+    const optimize = !!opts.optimize;
+    const whitelist = !!opts.whitelist;
+    const onlineMode = opts.onlineMode !== false;
+    const motd = opts.motd ? String(opts.motd) : opts.name;
     return [
       '#Minecraft server properties',
       '#Generado por TermuxWebPanel',
@@ -358,16 +444,38 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       'max-players=' + opts.maxPlayers,
       'difficulty=' + opts.difficulty,
       'gamemode=' + opts.gamemode,
-      'motd=' + propsValue(opts.name),
-      'online-mode=true',
+      'motd=' + propsValue(motd),
+      'online-mode=' + (onlineMode ? 'true' : 'false'),
       'pvp=true',
-      'white-list=false',
+      'white-list=' + (whitelist ? 'true' : 'false'),
+      'enforce-whitelist=' + (whitelist ? 'true' : 'false'),
       'enable-command-block=false',
-      'view-distance=6',
-      'simulation-distance=4',
+      'view-distance=' + (optimize ? 6 : 10),
+      'simulation-distance=' + (optimize ? 4 : 10),
       'enable-status=true'
     ].join('\n') + '\n';
   }
+
+  const BUKKIT_YML_OPTIMIZED = [
+    '# Generado por TermuxWebPanel (optimizacion para celular)',
+    'spawn-limits:',
+    '  monsters: 35',
+    '  animals: 6',
+    '  water-animals: 3',
+    '  water-ambient: 6',
+    '  water-underground-creature: 2',
+    '  axolotls: 2',
+    '  ambient: 5',
+    'ticks-per:',
+    '  animal-spawns: 400',
+    '  monster-spawns: 2',
+    '  water-spawns: 1',
+    '  water-ambient-spawns: 1',
+    '  water-underground-creature-spawns: 1',
+    '  axolotl-spawns: 1',
+    '  ambient-spawns: 1',
+    '  autosave: 6000'
+  ].join('\n') + '\n';
 
   function shQuote(v) {
     return "'" + String(v).replace(/'/g, "'\\''") + "'";
@@ -413,12 +521,18 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     const mode = { survival: 'Survival', creative: 'Creative', adventure: 'Adventure', spectator: 'Spectator' }[opts.gamemode] || 'Survival';
     const port = Number(opts.port) || 25565;
     const maxPlayers = Number(opts.maxPlayers) || 20;
+    const optimize = !!opts.optimize;
+    const onlineMode = opts.onlineMode !== false;
+    const whitelist = !!opts.whitelist;
+    const motd = opts.motd ? String(opts.motd) : opts.name;
     return [
       '# Generado por TermuxWebPanel',
       'default_difficulty = ' + tomlString(diff),
       'default_gamemode = ' + tomlString(mode),
       'allow_nether = true',
       'allow_end = true',
+      'white_list = ' + (whitelist ? 'true' : 'false'),
+      'enforce_whitelist = ' + (whitelist ? 'true' : 'false'),
       '',
       '[logging]',
       'enabled = true',
@@ -431,11 +545,11 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       '[networking.java]',
       'enabled = true',
       'address = "0.0.0.0:' + port + '"',
-      'online_mode = true',
+      'online_mode = ' + (onlineMode ? 'true' : 'false'),
       'max_players = ' + maxPlayers,
-      'view_distance = 6',
-      'simulation_distance = 4',
-      'motd = ' + tomlString(opts.name),
+      'view_distance = ' + (optimize ? 6 : 16),
+      'simulation_distance = ' + (optimize ? 4 : 16),
+      'motd = ' + tomlString(motd),
       '',
       '[networking.bedrock]',
       'enabled = false',
@@ -514,6 +628,11 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       let maxPlayers = Math.round(Number(body.maxPlayers));
       const difficulty = ['peaceful', 'easy', 'normal', 'hard'].includes(body.difficulty) ? body.difficulty : 'normal';
       const gamemode = ['survival', 'creative', 'adventure', 'spectator'].includes(body.gamemode) ? body.gamemode : 'survival';
+      let motd = String(body.motd == null ? '' : body.motd).replace(/[\r\n]+/g, ' ').trim().slice(0, 100);
+      if (!motd) motd = name;
+      const onlineMode = !(body.onlineMode === false || body.onlineMode === 'false');
+      const whitelist = !!(body.whitelist === true || body.whitelist === 'true');
+      const optimize = !(body.optimize === false || body.optimize === 'false' || body.perf === 'default' || body.mode === 'default');
 
       if (!agentId) return res.status(400).json({ success: false, error: 'Elegi un dispositivo' });
       if (!name) return res.status(400).json({ success: false, error: 'Falta el nombre del servidor' });
@@ -526,8 +645,29 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       if (!Number.isFinite(maxPlayers)) maxPlayers = 20;
       maxPlayers = Math.max(1, Math.min(200, maxPlayers));
 
+      let opNames = [];
+      let wlNames = [];
+      try {
+        opNames = parsePlayerList(body.ops, 'ops');
+        wlNames = whitelist ? parsePlayerList(body.whitelistPlayers, 'whitelist') : [];
+      } catch (e) {
+        return res.status(400).json({ success: false, error: e.message });
+      }
+      if (whitelist && wlNames.length === 0) {
+        return res.status(400).json({ success: false, error: 'La whitelist esta activada pero no tiene jugadores' });
+      }
+
       const agent = getAgent(agentId);
       if (!agent) return res.status(400).json({ success: false, error: 'El dispositivo no esta conectado' });
+
+      let opsPlayers = [];
+      let wlPlayers = [];
+      try {
+        opsPlayers = await resolvePlayerEntries(opNames, onlineMode);
+        wlPlayers = await resolvePlayerEntries(wlNames, onlineMode);
+      } catch (e) {
+        return res.status(400).json({ success: false, error: e.message });
+      }
 
       const dl = type === 'paper' ? await resolvePaperDownload(version) : type === 'pumpkin' ? await resolvePumpkinDownload(version) : await resolveVanillaDownload(version);
 
@@ -547,16 +687,29 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       const startCommand = 'bash start.sh';
       const label = (type === 'paper' ? 'Paper' : type === 'pumpkin' ? 'Pumpkin' : 'Vanilla') + ' ' + version;
 
-      const files = type === 'pumpkin' ? {
-        'pumpkin.toml': buildPumpkinToml({ name, port, maxPlayers, difficulty, gamemode }),
-        'start.sh': buildPumpkinStartScript({ url: dl.url, label, sha256: dl.sha256 })
-      } : {
-        'eula.txt': 'eula=true\n',
-        'server.properties': buildServerProperties({ name, port, maxPlayers, difficulty, gamemode }),
-        'start.sh': buildStartScript({ url: dl.url, label, version, flags: dl.flags, java: dl.java, memoryMb })
-      };
+      let files;
+      if (type === 'pumpkin') {
+        files = {
+          'pumpkin.toml': buildPumpkinToml({ name, motd, port, maxPlayers, difficulty, gamemode, onlineMode, whitelist, optimize }),
+          'start.sh': buildPumpkinStartScript({ url: dl.url, label, sha256: dl.sha256 })
+        };
+        if (opsPlayers.length) files['data/ops.json'] = buildOpsJson(opsPlayers);
+        if (whitelist) files['data/whitelist.json'] = buildWhitelistJson(wlPlayers);
+      } else {
+        files = {
+          'eula.txt': 'eula=true\n',
+          'server.properties': buildServerProperties({ name, motd, port, maxPlayers, difficulty, gamemode, onlineMode, whitelist, optimize }),
+          'start.sh': buildStartScript({ url: dl.url, label, version, flags: dl.flags, java: dl.java, memoryMb })
+        };
+        if (opsPlayers.length) files['ops.json'] = buildOpsJson(opsPlayers);
+        if (whitelist) files['whitelist.json'] = buildWhitelistJson(wlPlayers);
+        if (type === 'paper' && optimize) files['bukkit.yml'] = BUKKIT_YML_OPTIMIZED;
+      }
 
       await agentFileOp(agent, 'mkdir', relDir);
+      if (type === 'pumpkin' && (opsPlayers.length || whitelist)) {
+        await agentFileOp(agent, 'mkdir', relDir + '/data');
+      }
       for (const fname of Object.keys(files)) {
         await agentFileOp(agent, 'write_text', relDir + '/' + fname, { content: files[fname] });
       }
@@ -584,6 +737,12 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
         maxPlayers,
         difficulty,
         gamemode,
+        motd,
+        onlineMode,
+        whitelist,
+        whitelistPlayers: wlPlayers.map(p => p.name),
+        ops: opsPlayers.map(p => p.name),
+        optimized: optimize,
         java: dl.java || null,
         createdAt: new Date().toISOString()
       };
@@ -592,7 +751,7 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       logAudit(req, 'game_server_created', {
         agent: agentId,
         target: name + ' (' + session + ')',
-        detail: label + ' - ' + memoryMb + ' MB - puerto ' + port
+        detail: label + ' - ' + memoryMb + ' MB - puerto ' + port + (optimize ? ' - optimizado' : ' - predeterminado')
       });
       res.json({ success: true, server: entry, directory: relDir, java: dl.java || null });
     } catch (e) {

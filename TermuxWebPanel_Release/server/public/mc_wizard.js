@@ -18,7 +18,7 @@
     versionsType: '',
     versionsLoading: false,
     versionsError: '',
-    form: { name: '', memoryMb: 1024, port: 25565, maxPlayers: 20, difficulty: 'normal', gamemode: 'survival' },
+    form: { name: '', memoryMb: 1024, port: 25565, maxPlayers: 20, difficulty: 'normal', gamemode: 'survival', motd: '', onlineMode: true, whitelist: false, whitelistPlayers: '', ops: '', perf: 'optimized' },
     suggestedMb: 1024,
     memoryTouched: false,
     creating: false,
@@ -52,6 +52,22 @@
     if (type === 'paper') return 'Paper';
     if (type === 'pumpkin') return 'Pumpkin';
     return 'Vanilla';
+  }
+  function parsePlayerNames(raw) {
+    const tokens = String(raw == null ? '' : raw).split(/[\s,;]+/);
+    const names = [];
+    const invalid = [];
+    const seen = {};
+    tokens.forEach(function (t) {
+      const n = t.trim();
+      if (!n) return;
+      if (n.length > 32 || !/^[A-Za-z0-9_.-]+$/.test(n)) { invalid.push(n); return; }
+      const k = n.toLowerCase();
+      if (seen[k]) return;
+      seen[k] = true;
+      names.push(n);
+    });
+    return { names: names, invalid: invalid };
   }
   function deviceById(id) {
     return state.devices.find(function (d) { return d.id === id; }) || null;
@@ -148,6 +164,23 @@
     return html;
   }
 
+  function renderPerf() {
+    let html = '<h4 class="mcw-step-title">' + esc(tr('mcw.perf.title')) + '</h4><div class="mcw-types">';
+    const opts = [
+      { id: 'default', icon: 'fa-sliders', name: tr('mcw.perf.defaultName'), desc: tr('mcw.perf.defaultDesc'), badge: '' },
+      { id: 'optimized', icon: 'fa-gauge-high', name: tr('mcw.perf.optimizedName'), desc: tr('mcw.perf.optimizedDesc'), badge: tr('mcw.type.recommended') }
+    ];
+    opts.forEach(function (o) {
+      const sel = state.form.perf === o.id ? ' selected' : '';
+      html += '<button type="button" class="mcw-type' + sel + '" data-perf="' + o.id + '">' +
+        '<span class="mcw-type-name"><i class="fa-solid ' + o.icon + ' mcw-type-icon"></i>' + esc(o.name) +
+        (o.badge ? '<span class="mcw-tag">' + esc(o.badge) + '</span>' : '') + '</span>' +
+        '<span class="mcw-type-desc">' + esc(o.desc) + '</span></button>';
+    });
+    html += '</div>';
+    return html;
+  }
+
   function renderConfig() {
     const f = state.form;
     let memOpts = '';
@@ -176,6 +209,20 @@
     html += '<div class="mcw-field"><label for="mcw-gamemode">' + esc(tr('mcw.config.gamemode')) + '</label><select id="mcw-gamemode" class="mcw-select">' +
       opt('survival', tr('mcw.mode.survival'), f.gamemode) + opt('creative', tr('mcw.mode.creative'), f.gamemode) +
       opt('adventure', tr('mcw.mode.adventure'), f.gamemode) + opt('spectator', tr('mcw.mode.spectator'), f.gamemode) + '</select></div>';
+    html += '<div class="mcw-field"><label for="mcw-online">' + esc(tr('mcw.config.onlineMode')) + '</label><select id="mcw-online" class="mcw-select">' +
+      '<option value="true"' + (f.onlineMode ? ' selected' : '') + '>' + esc(tr('mcw.config.onlineModeYes')) + '</option>' +
+      '<option value="false"' + (!f.onlineMode ? ' selected' : '') + '>' + esc(tr('mcw.config.onlineModeNo')) + '</option></select></div>';
+    html += '<div class="mcw-field"><label for="mcw-whitelist">' + esc(tr('mcw.config.whitelist')) + '</label><select id="mcw-whitelist" class="mcw-select">' +
+      '<option value="false"' + (!f.whitelist ? ' selected' : '') + '>' + esc(tr('mcw.config.whitelistNo')) + '</option>' +
+      '<option value="true"' + (f.whitelist ? ' selected' : '') + '>' + esc(tr('mcw.config.whitelistYes')) + '</option></select></div>';
+    html += '<div class="mcw-field"><label for="mcw-motd">' + esc(tr('mcw.config.motd')) +
+      '<span class="mcw-label-hint">' + esc(tr('mcw.config.motdHint')) + '</span></label>' +
+      '<input id="mcw-motd" class="mcw-input" type="text" maxlength="100" autocomplete="off" placeholder="' + esc(tr('mcw.config.motdPlaceholder', { name: f.name || tr('mcw.config.namePlaceholder') })) + '" value="' + esc(f.motd) + '"></div>';
+    html += '<div id="mcw-whitelist-field" class="mcw-field full"' + (f.whitelist ? '' : ' style="display:none"') + '><label for="mcw-whitelist-players">' + esc(tr('mcw.config.whitelistPlayers')) + '</label>' +
+      '<input id="mcw-whitelist-players" class="mcw-input" type="text" autocomplete="off" placeholder="' + esc(tr('mcw.config.playersPlaceholder')) + '" value="' + esc(f.whitelistPlayers) + '"></div>';
+    html += '<div class="mcw-field full"><label for="mcw-ops">' + esc(tr('mcw.config.ops')) +
+      '<span class="mcw-label-hint">' + esc(tr('mcw.config.opsHint')) + '</span></label>' +
+      '<input id="mcw-ops" class="mcw-input" type="text" autocomplete="off" placeholder="' + esc(tr('mcw.config.playersPlaceholder')) + '" value="' + esc(f.ops) + '"></div>';
     html += '</div>';
     if (state.error) html += '<div class="mcw-error-line">' + esc(state.error) + '</div>';
     return html;
@@ -186,19 +233,27 @@
     const list = state.versions && Array.isArray(state.versions.versions) ? state.versions.versions : [];
     const vInfo = list.find(function (v) { return v.id === state.version; });
     const java = vInfo && vInfo.java ? Number(vInfo.java) : null;
-    let optText = tr('mcw.summary.optimizationValue', { view: 6, sim: 4 });
-    if (state.type === 'pumpkin') optText += ' · ' + tr('mcw.summary.nativeRust');
-    else if (java) optText += ' · ' + tr('mcw.version.java', { v: java });
+    const f = state.form;
+    const optimized = f.perf !== 'default';
+    let perfText = optimized ? tr('mcw.summary.optimizedValue') : tr('mcw.summary.defaultValue');
+    if (state.type === 'pumpkin') perfText += ' · ' + tr('mcw.summary.nativeRust');
+    else if (java) perfText += ' · ' + tr('mcw.version.java', { v: java });
+    const wl = parsePlayerNames(f.whitelistPlayers).names;
+    const ops = parsePlayerNames(f.ops).names;
     const rows = [
-      [tr('mcw.summary.name'), state.form.name],
+      [tr('mcw.summary.name'), f.name],
       [tr('mcw.summary.device'), device ? (device.name || device.id) : state.deviceId],
       [tr('mcw.summary.type'), typeLabel(state.type) + ' ' + state.version]
     ];
-    if (state.type !== 'pumpkin') rows.push([tr('mcw.summary.memory'), fmtMemory(state.form.memoryMb)]);
+    if (state.type !== 'pumpkin') rows.push([tr('mcw.summary.memory'), fmtMemory(f.memoryMb)]);
     rows.push(
-      [tr('mcw.summary.port'), String(state.form.port)],
-      [tr('mcw.summary.players'), String(state.form.maxPlayers)],
-      [tr('mcw.summary.optimization'), optText]
+      [tr('mcw.summary.port'), String(f.port)],
+      [tr('mcw.summary.players'), String(f.maxPlayers)],
+      [tr('mcw.summary.motd'), f.motd || f.name],
+      [tr('mcw.summary.onlineMode'), f.onlineMode ? tr('mcw.summary.yes') : tr('mcw.summary.no')],
+      [tr('mcw.summary.whitelist'), f.whitelist ? tr('mcw.summary.yes') + ' (' + wl.length + ')' : tr('mcw.summary.no')],
+      [tr('mcw.summary.ops'), ops.length ? ops.join(', ') : '—'],
+      [tr('mcw.summary.performance'), perfText]
     );
     let html = '<div class="mcw-summary">';
     rows.forEach(function (r) {
@@ -479,11 +534,31 @@
     if (difEl) state.form.difficulty = difEl.value;
     const gmEl = byId('mcw-gamemode');
     if (gmEl) state.form.gamemode = gmEl.value;
+    const motdEl = byId('mcw-motd');
+    if (motdEl) state.form.motd = motdEl.value.trim();
+    const onlineEl = byId('mcw-online');
+    if (onlineEl) state.form.onlineMode = onlineEl.value !== 'false';
+    const wlEl = byId('mcw-whitelist');
+    if (wlEl) state.form.whitelist = wlEl.value === 'true';
+    const wlpEl = byId('mcw-whitelist-players');
+    if (wlpEl) state.form.whitelistPlayers = wlpEl.value;
+    const opsEl = byId('mcw-ops');
+    if (opsEl) state.form.ops = opsEl.value;
     const f = state.form;
-    const ok = !!f.name && Number.isFinite(f.port) && f.port >= 1024 && f.port <= 65535 &&
+    let err = '';
+    const baseOk = !!f.name && Number.isFinite(f.port) && f.port >= 1024 && f.port <= 65535 &&
       Number.isFinite(f.maxPlayers) && f.maxPlayers >= 1 && f.maxPlayers <= 200;
-    if (!ok && showError) state.error = tr('mcw.invalid');
-    return ok;
+    if (!baseOk) {
+      err = tr('mcw.invalid');
+    } else {
+      const opsParsed = parsePlayerNames(f.ops);
+      const wlParsed = parsePlayerNames(f.whitelistPlayers);
+      if (opsParsed.invalid.length) err = tr('mcw.invalidPlayerName', { name: opsParsed.invalid[0] });
+      else if (f.whitelist && wlParsed.invalid.length) err = tr('mcw.invalidPlayerName', { name: wlParsed.invalid[0] });
+      else if (f.whitelist && !wlParsed.names.length) err = tr('mcw.invalidWhitelist');
+    }
+    if (showError) state.error = err;
+    return !err;
   }
 
   function canContinue() {
@@ -491,6 +566,7 @@
     if (step === 'device') return !!state.deviceId;
     if (step === 'type') return !!state.type;
     if (step === 'version') return !!state.version;
+    if (step === 'perf') return !!state.form.perf;
     if (step === 'config') return validateConfig(false);
     if (step === 'summary') return true;
     return false;
@@ -533,6 +609,7 @@
       if (step === 'device') content = renderDevices();
       else if (step === 'type') content = renderTypes();
       else if (step === 'version') content = renderVersions();
+      else if (step === 'perf') content = renderPerf();
       else if (step === 'config') content = renderConfig();
       else if (step === 'summary') content = renderSummary();
     }
@@ -611,13 +688,28 @@
           render();
         });
       });
+      body.querySelectorAll('[data-perf]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          state.form.perf = btn.getAttribute('data-perf');
+          render();
+        });
+      });
       if (currentStep() === 'config') {
-        ['mcw-name', 'mcw-port', 'mcw-players', 'mcw-memory', 'mcw-difficulty', 'mcw-gamemode'].forEach(function (id) {
+        ['mcw-name', 'mcw-port', 'mcw-players', 'mcw-memory', 'mcw-difficulty', 'mcw-gamemode', 'mcw-online', 'mcw-whitelist', 'mcw-whitelist-players', 'mcw-motd', 'mcw-ops'].forEach(function (id) {
           const el = byId(id);
           if (!el) return;
           const handler = function () {
             if (id === 'mcw-memory') state.memoryTouched = true;
-            validateConfig(false);
+            const ok = validateConfig(false);
+            if (id === 'mcw-whitelist') {
+              const wlField = byId('mcw-whitelist-field');
+              if (wlField) wlField.style.display = state.form.whitelist ? '' : 'none';
+            }
+            if (ok) {
+              state.error = '';
+              const errLine = body.querySelector('.mcw-error-line');
+              if (errLine) errLine.remove();
+            }
             const nextBtn = document.querySelector('#mcw-foot [data-action="next"]');
             if (nextBtn) nextBtn.disabled = !canContinue();
           };
@@ -700,7 +792,14 @@
       port: Number(state.form.port),
       maxPlayers: Number(state.form.maxPlayers),
       difficulty: state.form.difficulty,
-      gamemode: state.form.gamemode
+      gamemode: state.form.gamemode,
+      motd: state.form.motd || state.form.name,
+      onlineMode: !!state.form.onlineMode,
+      whitelist: !!state.form.whitelist,
+      whitelistPlayers: state.form.whitelist ? state.form.whitelistPlayers : '',
+      ops: state.form.ops || '',
+      optimize: state.form.perf === 'optimized',
+      perf: state.form.perf
     };
     fetch('/api/game-servers/wizard/create', {
       method: 'POST',
@@ -760,7 +859,7 @@
     state.runId = (state.runId || 0) + 1;
     state.open = true;
     state.stepIndex = 0;
-    state.steps = ['device', 'type', 'version', 'config', 'summary'];
+    state.steps = ['device', 'type', 'version', 'perf', 'config', 'summary'];
     state.devices = [];
     state.devicesLoaded = false;
     state.deviceId = '';
@@ -774,7 +873,7 @@
     state.error = '';
     state.created = null;
     state.install = null;
-    state.form = { name: '', memoryMb: 1024, port: 25565, maxPlayers: 20, difficulty: 'normal', gamemode: 'survival' };
+    state.form = { name: '', memoryMb: 1024, port: 25565, maxPlayers: 20, difficulty: 'normal', gamemode: 'survival', motd: '', onlineMode: true, whitelist: false, whitelistPlayers: '', ops: '', perf: 'optimized' };
     state.suggestedMb = 1024;
     state.memoryTouched = false;
     render();
@@ -792,7 +891,7 @@
           state.deviceId = state.devices[0].id;
           state.suggestedMb = suggestMemory(state.devices[0]);
           if (!state.memoryTouched) state.form.memoryMb = state.suggestedMb;
-          state.steps = ['type', 'version', 'config', 'summary'];
+          state.steps = ['type', 'version', 'perf', 'config', 'summary'];
           state.stepIndex = 0;
         }
         render();
