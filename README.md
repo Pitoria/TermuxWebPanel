@@ -1,14 +1,3 @@
-<img width="1917" height="1078" alt="image" src="https://github.com/user-attachments/assets/459896ca-b8dc-46e1-98b7-92a4e1d777c4" />
-<img width="1912" height="1067" alt="image" src="https://github.com/user-attachments/assets/6d297e20-e08e-41dd-b1db-5b91e44b7285" />
-<img width="1917" height="1078" alt="image" src="https://github.com/user-attachments/assets/f5351940-1950-4420-979f-708e152e981e" />
-<img width="707" height="517" alt="image" src="https://github.com/user-attachments/assets/d796d77c-f431-4096-875f-c53c748aa3d4" />
-<img width="687" height="761" alt="image" src="https://github.com/user-attachments/assets/420a1c1b-d52e-434a-a809-b3d6a69463ec" />
-<img width="698" height="396" alt="image" src="https://github.com/user-attachments/assets/3797f96f-93aa-406c-8f11-aaedfee486e4" />
-<img width="685" height="442" alt="image" src="https://github.com/user-attachments/assets/9b7652e2-3566-4054-855a-6b9bbdf35f01" />
-<img width="307" height="341" alt="image" src="https://github.com/user-attachments/assets/f28b7464-0beb-4440-8ccd-125ca888315c" />
-
-
-
 
 # Remote Agent Panel (Universal Orchestrator)
 
@@ -142,3 +131,15 @@ Este proyecto se distribuye bajo la licencia **MIT**, por lo que es libre de uso
 ---
 
 **¡Hecho con ❤️ para la comunidad!**
+
+
+IMAGES
+
+<img width="1917" height="1078" alt="image" src="https://github.com/user-attachments/assets/459896ca-b8dc-46e1-98b7-92a4e1d777c4" />
+<img width="1912" height="1067" alt="image" src="https://github.com/user-attachments/assets/6d297e20-e08e-41dd-b1db-5b91e44b7285" />
+<img width="1917" height="1078" alt="image" src="https://github.com/user-attachments/assets/f5351940-1950-4420-979f-708e152e981e" />
+<img width="707" height="517" alt="image" src="https://github.com/user-attachments/assets/d796d77c-f431-4096-875f-c53c748aa3d4" />
+<img width="687" height="761" alt="image" src="https://github.com/user-attachments/assets/420a1c1b-d52e-434a-a809-b3d6a69463ec" />
+<img width="698" height="396" alt="image" src="https://github.com/user-attachments/assets/3797f96f-93aa-406c-8f11-aaedfee486e4" />
+<img width="685" height="442" alt="image" src="https://github.com/user-attachments/assets/9b7652e2-3566-4054-855a-6b9bbdf35f01" />
+<img width="307" height="341" alt="image" src="https://github.com/user-attachments/assets/f28b7464-0beb-4440-8ccd-125ca888315c" />
