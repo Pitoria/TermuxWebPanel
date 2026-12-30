@@ -8,6 +8,7 @@ import base64
 import shutil
 import threading
 import select
+import signal
 import subprocess
 import http.client
 from urllib.parse import urlparse
@@ -46,7 +47,13 @@ class TermuxAgent:
         self.last_cpu_idle = 0
         self.last_cpu_total = 0
         
-        self.version = "1.1.0"
+        self.version = "1.1.2"
+        
+        # Cache de Termux:API (bateria/temperatura). Si la app Termux:API no
+        # esta instalada, termux-battery-status queda colgado y deja procesos
+        # huerfanos; se sondea con timeout y backoff.
+        self._termux_batt_cache = (0, None)
+        self._termux_api_retry_at = 0
         
         self.load_config()
 
@@ -425,11 +432,15 @@ class TermuxAgent:
 
     # FILE OPERATIONS CONTROLLER
     def handle_file_op(self, op, path, req_id, msg):
+        # Las rutas relativas (incluido '.' = Termux Home y './carpeta') se
+        # resuelven contra el home del usuario, no contra el CWD del agente
+        # (el agente puede estar corriendo desde ~/TermuxWebPanel).
         base_dir = os.path.expanduser('~')
-        if not os.path.isabs(path) and not path.startswith('.'):
-            full_path = os.path.abspath(os.path.join(base_dir, path))
-        else:
+        path = path or '.'
+        if os.path.isabs(path):
             full_path = os.path.abspath(path)
+        else:
+            full_path = os.path.abspath(os.path.join(base_dir, path))
         
         response = {"type": "file_op_res", "reqId": req_id, "success": True}
         
@@ -607,14 +618,15 @@ class TermuxAgent:
     def stats_loop(self):
         while self.authenticated and self.sock:
             try:
+                batt = self.get_termux_battery_status()
                 stats = {
                     "cpu": self.get_cpu_usage(),
                     "ram_used": self.get_ram_used(),
                     "ram_total": self.get_ram_total(),
                     "disk_used": self.get_disk_used(),
                     "disk_total": self.get_disk_total(),
-                    "battery": self.get_battery(),
-                    "temperature": self.get_temperature(),
+                    "battery": self.get_battery(batt),
+                    "temperature": self.get_temperature(batt),
                     "uptime": self.get_uptime(),
                     "ip": self.get_local_ip(),
                     "version": self.version
@@ -631,15 +643,81 @@ class TermuxAgent:
             
             time.sleep(3)
 
+    # TERMUX:API (battery / temperature)
+    def get_termux_battery_status(self, timeout=4):
+        """Ejecuta termux-battery-status una sola vez y cachea el resultado.
+
+        Si la app Termux:API no esta instalada el comando queda colgado; se
+        espera `timeout` segundos y se mata todo el grupo de procesos para no
+        dejar huerfanos `am` / `termux-api`. Tras un fallo no se reintenta por
+        10 minutos (evita acumular procesos y carga en Android).
+        """
+        now = time.time()
+        cache_ts, cache_data = getattr(self, '_termux_batt_cache', (0, None))
+        if now - cache_ts < 2.5:
+            return cache_data
+        if now < getattr(self, '_termux_api_retry_at', 0):
+            self._termux_batt_cache = (now, None)
+            return None
+        if IS_WINDOWS or not shutil.which('termux-battery-status'):
+            self._termux_api_retry_at = now + 3600
+            self._termux_batt_cache = (now, None)
+            return None
+
+        data = None
+        proc = None
+        try:
+            proc = subprocess.Popen(
+                ['termux-battery-status'],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                start_new_session=True,
+            )
+            out, _ = proc.communicate(timeout=timeout)
+            if proc.returncode == 0 and out:
+                parsed = json.loads(out)
+                if isinstance(parsed, dict) and not parsed.get('error'):
+                    data = parsed
+        except subprocess.TimeoutExpired:
+            pass
+        except Exception:
+            pass
+        finally:
+            if proc is not None:
+                if proc.poll() is None:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                    try:
+                        proc.wait(timeout=1)
+                    except Exception:
+                        pass
+                # Matar el grupo completo (am / termux-api hijos que quedan colgados)
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except Exception:
+                    pass
+
+        if data is not None:
+            self._termux_api_retry_at = 0
+            self._termux_batt_cache = (now, data)
+            return data
+
+        # Sin respuesta valida: asumir Termux:API no disponible y reintentar en 10 min
+        self._termux_api_retry_at = time.time() + 600
+        self._termux_batt_cache = (now, None)
+        return None
+
     # METRICS SCRAPERS
-    def get_temperature(self):
-        # 1. Android/Termux: try termux-battery-status command
+    def get_temperature(self, batt=None):
+        # 1. Android/Termux: try termux-battery-status command (cacheado)
         is_android = os.path.exists('/data/data/com.termux') or 'ANDROID_ROOT' in os.environ
         if is_android:
             try:
-                out = subprocess.check_output(['termux-battery-status'], timeout=5, stderr=subprocess.DEVNULL).decode('utf-8')
-                data = json.loads(out)
-                if 'temperature' in data:
+                data = batt if isinstance(batt, dict) else self.get_termux_battery_status()
+                if data and 'temperature' in data:
                     return round(float(data['temperature']), 1)
             except:
                 pass
@@ -696,10 +774,14 @@ class TermuxAgent:
         
         if is_android:
             # Android/Termux: aggregate %cpu line is broken (cgroup restriction).
-            # Sum per-process [%CPU] from top instead — those ARE accurate.
+            # Sum per-process [%CPU] from top instead — those ARE accurate, but
+            # each process %CPU is relative to ONE core (100% = 1 core, 800% = 8
+            # cores on top's 800%cpu total). Dividing by the core count gives the
+            # real total CPU usage (0-100%): one pegged core on an 8-core phone
+            # shows 12.5%, and only all cores busy reaches 100%.
             try:
                 out = subprocess.check_output(
-                    ['top', '-d', '1', '-b', '-n', '2', '-m', '20'],
+                    ['top', '-d', '1', '-b', '-n', '2', '-m', '64'],
                     timeout=10, stderr=subprocess.DEVNULL
                 ).decode('utf-8', errors='replace')
                 cpu_total = 0.0
@@ -721,7 +803,10 @@ class TermuxAgent:
                                     break
                         except (ValueError, IndexError):
                             pass
-                return round(min(cpu_total, 100.0), 1) if cpu_total > 0 else 0.0
+                if cpu_total <= 0:
+                    return 0.0
+                cores = os.cpu_count() or 1
+                return round(max(0.0, min(100.0, cpu_total / cores)), 1)
             except Exception as e:
                 pass
                 
@@ -900,7 +985,7 @@ class TermuxAgent:
         except:
             return 0
 
-    def get_battery(self):
+    def get_battery(self, batt=None):
         try:
             capacity_path = '/sys/class/power_supply/battery/capacity'
             if os.path.exists(capacity_path):
@@ -908,13 +993,14 @@ class TermuxAgent:
                     return int(f.read().strip())
         except:
             pass
-        
+
         try:
-            out = subprocess.check_output(['termux-battery-status'], timeout=5, stderr=subprocess.DEVNULL)
-            data = json.loads(out)
-            return int(data.get('percentage'))
+            data = batt if isinstance(batt, dict) else self.get_termux_battery_status()
+            if data and data.get('percentage') is not None:
+                return int(round(float(data.get('percentage'))))
         except:
-            return None
+            pass
+        return None
 
     def get_uptime(self):
         if IS_WINDOWS:

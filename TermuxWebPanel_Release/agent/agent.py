@@ -774,10 +774,14 @@ class TermuxAgent:
         
         if is_android:
             # Android/Termux: aggregate %cpu line is broken (cgroup restriction).
-            # Sum per-process [%CPU] from top instead — those ARE accurate.
+            # Sum per-process [%CPU] from top instead — those ARE accurate, but
+            # each process %CPU is relative to ONE core (100% = 1 core, 800% = 8
+            # cores on top's 800%cpu total). Dividing by the core count gives the
+            # real total CPU usage (0-100%): one pegged core on an 8-core phone
+            # shows 12.5%, and only all cores busy reaches 100%.
             try:
                 out = subprocess.check_output(
-                    ['top', '-d', '1', '-b', '-n', '2', '-m', '20'],
+                    ['top', '-d', '1', '-b', '-n', '2', '-m', '64'],
                     timeout=10, stderr=subprocess.DEVNULL
                 ).decode('utf-8', errors='replace')
                 cpu_total = 0.0
@@ -799,7 +803,10 @@ class TermuxAgent:
                                     break
                         except (ValueError, IndexError):
                             pass
-                return round(min(cpu_total, 100.0), 1) if cpu_total > 0 else 0.0
+                if cpu_total <= 0:
+                    return 0.0
+                cores = os.cpu_count() or 1
+                return round(max(0.0, min(100.0, cpu_total / cores)), 1)
             except Exception as e:
                 pass
                 
