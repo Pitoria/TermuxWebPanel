@@ -172,6 +172,24 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     }
   }
 
+  async function fetchText(url, timeoutMs = 15000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, {
+        headers: {
+          'User-Agent': 'TermuxWebPanel/1.1 (+https://github.com/Pitoria/TermuxWebPanel)',
+          'Accept': 'text/plain, */*'
+        },
+        signal: ctrl.signal
+      });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      return await resp.text();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function cachedMc(key, fn) {
     const hit = mcCache.get(key);
     if (hit && Date.now() - hit.at < MC_CACHE_TTL) return hit.promise;
@@ -224,6 +242,66 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       const latest = (manifest.latest && manifest.latest.release) || (versions[0] && versions[0].id) || null;
       return { type: 'vanilla', latest, versions };
     });
+  }
+
+  const PUMPKIN_REPO = 'Pumpkin-MC/Pumpkin';
+  const PUMPKIN_ANDROID_ASSET = 'pumpkin-aarch64-android';
+
+  async function getPumpkinReleases() {
+    return cachedMc('pumpkin', async () => {
+      const rels = await fetchJson('https://api.github.com/repos/' + PUMPKIN_REPO + '/releases?per_page=30');
+      const versions = [];
+      for (const rel of (Array.isArray(rels) ? rels : [])) {
+        if (!rel || rel.draft || rel.prerelease) continue;
+        const tag = String(rel.tag_name || '').trim();
+        if (!tag) continue;
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        const asset = assets.find(a => a.name === PUMPKIN_ANDROID_ASSET);
+        if (!asset || !asset.browser_download_url) continue;
+        const checksums = assets.find(a => a.name === 'checksums.sha256');
+        const tail = tag.split('+')[1] || '';
+        const mc = tail.split('-')[0] || null;
+        const engine = tag.split('+')[0] || null;
+        versions.push({
+          id: tag,
+          mc,
+          engine,
+          java: null,
+          url: asset.browser_download_url,
+          size: asset.size || null,
+          checksumsUrl: checksums ? checksums.browser_download_url : null
+        });
+        if (versions.length >= 18) break;
+      }
+      return { type: 'pumpkin', latest: versions[0] ? versions[0].id : null, versions };
+    });
+  }
+
+  async function getPumpkinVersions() {
+    const data = await getPumpkinReleases();
+    return {
+      type: 'pumpkin',
+      latest: data.latest,
+      versions: data.versions.map(v => ({ id: v.id, mc: v.mc, engine: v.engine, java: null }))
+    };
+  }
+
+  async function resolvePumpkinDownload(version) {
+    const data = await getPumpkinReleases();
+    const v = data.versions.find(x => x.id === version);
+    if (!v || !v.url) throw new Error('No se encontro una version de Pumpkin para ' + version);
+    let sha256 = null;
+    if (v.checksumsUrl) {
+      try {
+        const txt = await fetchText(v.checksumsUrl);
+        const line = String(txt || '').split('\n').find(l => {
+          const parts = l.trim().split(/\s+/);
+          return parts.length >= 2 && parts[1] === PUMPKIN_ANDROID_ASSET && /^[0-9a-f]{64}$/i.test(parts[0]);
+        });
+        if (line) sha256 = line.trim().split(/\s+/)[0].toLowerCase();
+      } catch (e) { /* sin checksum */ }
+    }
+    return { url: v.url, filename: 'pumpkin', sha256, java: null, flags: [] };
   }
 
   async function resolvePaperDownload(version) {
@@ -326,6 +404,79 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     ].join('\n') + '\n';
   }
 
+  function tomlString(v) {
+    return '"' + String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ') + '"';
+  }
+
+  function buildPumpkinToml(opts) {
+    const diff = { peaceful: 'Peaceful', easy: 'Easy', normal: 'Normal', hard: 'Hard' }[opts.difficulty] || 'Normal';
+    const mode = { survival: 'Survival', creative: 'Creative', adventure: 'Adventure', spectator: 'Spectator' }[opts.gamemode] || 'Survival';
+    const port = Number(opts.port) || 25565;
+    const maxPlayers = Number(opts.maxPlayers) || 20;
+    return [
+      '# Generado por TermuxWebPanel',
+      'default_difficulty = ' + tomlString(diff),
+      'default_gamemode = ' + tomlString(mode),
+      'allow_nether = true',
+      'allow_end = true',
+      '',
+      '[logging]',
+      'enabled = true',
+      'level = "info"',
+      'color = true',
+      'banner = true',
+      'timestamp = true',
+      'file = "latest.log"',
+      '',
+      '[networking.java]',
+      'enabled = true',
+      'address = "0.0.0.0:' + port + '"',
+      'online_mode = true',
+      'max_players = ' + maxPlayers,
+      'view_distance = 6',
+      'simulation_distance = 4',
+      'motd = ' + tomlString(opts.name),
+      '',
+      '[networking.bedrock]',
+      'enabled = false',
+      '',
+      '[networking.bedrock.nethernet]',
+      'enabled = false',
+      '',
+      '[plugins]',
+      'enabled = true',
+      'allow_unsigned = true'
+    ].join('\n') + '\n';
+  }
+
+  function buildPumpkinStartScript(opts) {
+    const lines = [
+      '#!/usr/bin/env bash',
+      'set -u',
+      'if [ ! -f pumpkin ]; then',
+      '  echo "[TWP] Descargando ' + opts.label + '..."',
+      '  if command -v curl >/dev/null 2>&1; then',
+      '    curl -fL --retry 3 --connect-timeout 15 -o pumpkin.part ' + shQuote(opts.url) + ' || rm -f pumpkin.part',
+      '  elif command -v wget >/dev/null 2>&1; then',
+      '    wget -O pumpkin.part ' + shQuote(opts.url) + ' || rm -f pumpkin.part',
+      '  else',
+      '    echo "[TWP] Falta curl o wget en el dispositivo"',
+      '  fi'
+    ];
+    if (opts.sha256) {
+      lines.push('  if [ -f pumpkin.part ] && command -v sha256sum >/dev/null 2>&1; then');
+      lines.push('    echo ' + shQuote(opts.sha256 + '  pumpkin.part') + ' | sha256sum -c - >/dev/null 2>&1 || rm -f pumpkin.part');
+      lines.push('  fi');
+    }
+    lines.push(
+      '  [ -f pumpkin.part ] && chmod +x pumpkin.part && mv pumpkin.part pumpkin',
+      'fi',
+      'if [ ! -f pumpkin ]; then echo "[TWP] No se pudo descargar el servidor."; sleep 30; exit 1; fi',
+      'exec ./pumpkin'
+    );
+    return lines.join('\n') + '\n';
+  }
+
   function agentFileOp(agent, op, relPath, extra) {
     return agentRequest(agent, {
       type: 'file_op',
@@ -341,9 +492,9 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
   // Versiones disponibles para el mago
   router.get('/wizard/versions', async (req, res) => {
     const type = String(req.query.type || '').toLowerCase();
-    if (type !== 'paper' && type !== 'vanilla') return res.status(400).json({ error: 'Tipo invalido' });
+    if (type !== 'paper' && type !== 'vanilla' && type !== 'pumpkin') return res.status(400).json({ error: 'Tipo invalido' });
     try {
-      const data = type === 'paper' ? await getPaperVersions() : await getVanillaVersions();
+      const data = type === 'paper' ? await getPaperVersions() : type === 'pumpkin' ? await getPumpkinVersions() : await getVanillaVersions();
       res.json(data);
     } catch (e) {
       res.status(502).json({ error: 'No se pudieron obtener las versiones: ' + e.message });
@@ -366,8 +517,8 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
 
       if (!agentId) return res.status(400).json({ success: false, error: 'Elegi un dispositivo' });
       if (!name) return res.status(400).json({ success: false, error: 'Falta el nombre del servidor' });
-      if (type !== 'paper' && type !== 'vanilla') return res.status(400).json({ success: false, error: 'Tipo de servidor invalido' });
-      if (!/^[A-Za-z0-9._-]+$/.test(version)) return res.status(400).json({ success: false, error: 'Version invalida' });
+      if (type !== 'paper' && type !== 'vanilla' && type !== 'pumpkin') return res.status(400).json({ success: false, error: 'Tipo de servidor invalido' });
+      if (!/^[A-Za-z0-9._+-]+$/.test(version)) return res.status(400).json({ success: false, error: 'Version invalida' });
       if (!Number.isFinite(memoryMb)) memoryMb = 1024;
       memoryMb = Math.max(256, Math.min(16384, Math.round(memoryMb / 128) * 128));
       if (!Number.isFinite(port)) port = 25565;
@@ -378,7 +529,7 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       const agent = getAgent(agentId);
       if (!agent) return res.status(400).json({ success: false, error: 'El dispositivo no esta conectado' });
 
-      const dl = type === 'paper' ? await resolvePaperDownload(version) : await resolveVanillaDownload(version);
+      const dl = type === 'paper' ? await resolvePaperDownload(version) : type === 'pumpkin' ? await resolvePumpkinDownload(version) : await resolveVanillaDownload(version);
 
       const current = getGameServersConfig();
       const usedIds = new Set(current.map(s => s.id));
@@ -394,9 +545,12 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       const session = id;
       const relDir = 'mc-servers/' + slug;
       const startCommand = 'bash start.sh';
-      const label = (type === 'paper' ? 'Paper' : 'Vanilla') + ' ' + version;
+      const label = (type === 'paper' ? 'Paper' : type === 'pumpkin' ? 'Pumpkin' : 'Vanilla') + ' ' + version;
 
-      const files = {
+      const files = type === 'pumpkin' ? {
+        'pumpkin.toml': buildPumpkinToml({ name, port, maxPlayers, difficulty, gamemode }),
+        'start.sh': buildPumpkinStartScript({ url: dl.url, label, sha256: dl.sha256 })
+      } : {
         'eula.txt': 'eula=true\n',
         'server.properties': buildServerProperties({ name, port, maxPlayers, difficulty, gamemode }),
         'start.sh': buildStartScript({ url: dl.url, label, version, flags: dl.flags, java: dl.java, memoryMb })

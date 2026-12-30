@@ -48,6 +48,11 @@
     if (n >= 1024) return (Math.round((n / 1024) * 10) / 10) + ' GB';
     return n + ' MB';
   }
+  function typeLabel(type) {
+    if (type === 'paper') return 'Paper';
+    if (type === 'pumpkin') return 'Pumpkin';
+    return 'Vanilla';
+  }
   function deviceById(id) {
     return state.devices.find(function (d) { return d.id === id; }) || null;
   }
@@ -108,13 +113,14 @@
   function renderTypes() {
     let html = '<h4 class="mcw-step-title">' + esc(tr('mcw.type.title')) + '</h4><div class="mcw-types">';
     const opts = [
-      { id: 'paper', icon: 'fa-bolt', desc: tr('mcw.type.paperDesc'), badge: tr('mcw.type.recommended') },
-      { id: 'vanilla', icon: 'fa-cube', desc: tr('mcw.type.vanillaDesc'), badge: '' }
+      { id: 'paper', icon: 'fa-bolt', name: 'Paper', desc: tr('mcw.type.paperDesc'), badge: tr('mcw.type.recommended') },
+      { id: 'vanilla', icon: 'fa-cube', name: 'Vanilla', desc: tr('mcw.type.vanillaDesc'), badge: '' },
+      { id: 'pumpkin', icon: 'fa-rocket', name: 'Pumpkin', desc: tr('mcw.type.pumpkinDesc'), badge: tr('mcw.type.new') }
     ];
     opts.forEach(function (o) {
       const sel = state.type === o.id ? ' selected' : '';
       html += '<button type="button" class="mcw-type' + sel + '" data-type="' + o.id + '">' +
-        '<span class="mcw-type-name"><i class="fa-solid ' + o.icon + ' mcw-type-icon"></i>' + esc(o.id === 'paper' ? 'Paper' : 'Vanilla') +
+        '<span class="mcw-type-name"><i class="fa-solid ' + o.icon + ' mcw-type-icon"></i>' + esc(o.name) +
         (o.badge ? '<span class="mcw-tag">' + esc(o.badge) + '</span>' : '') + '</span>' +
         '<span class="mcw-type-desc">' + esc(o.desc) + '</span></button>';
     });
@@ -131,8 +137,12 @@
     html += '<div class="mcw-versions">';
     list.forEach(function (v) {
       const sel = state.version === v.id ? ' selected' : '';
-      const java = v.java ? '<span class="mcw-chip-java">' + esc(tr('mcw.version.java', { v: v.java })) + '</span>' : '';
-      html += '<button type="button" class="mcw-chip' + sel + '" data-version="' + esc(v.id) + '"><span>' + esc(v.id) + '</span>' + java + '</button>';
+      const isPumpkin = !v.java && v.mc;
+      const main = isPumpkin ? v.mc : v.id;
+      let sub = '';
+      if (v.java) sub = '<span class="mcw-chip-java">' + esc(tr('mcw.version.java', { v: v.java })) + '</span>';
+      else if (v.engine) sub = '<span class="mcw-chip-java">' + esc(tr('mcw.version.pumpkin', { v: v.engine })) + '</span>';
+      html += '<button type="button" class="mcw-chip' + sel + '" data-version="' + esc(v.id) + '" title="' + esc(v.id) + '"><span>' + esc(main) + '</span>' + sub + '</button>';
     });
     html += '</div>';
     return html;
@@ -152,8 +162,10 @@
     html += '<div class="mcw-form">';
     html += '<div class="mcw-field full"><label for="mcw-name">' + esc(tr('mcw.config.name')) + '</label>' +
       '<input id="mcw-name" class="mcw-input" type="text" maxlength="40" autocomplete="off" placeholder="' + esc(tr('mcw.config.namePlaceholder')) + '" value="' + esc(f.name) + '"></div>';
-    html += '<div class="mcw-field"><label for="mcw-memory">' + esc(tr('mcw.config.memory')) +
-      '<span class="mcw-label-hint">' + esc(hint) + '</span></label><select id="mcw-memory" class="mcw-select">' + memOpts + '</select></div>';
+    if (state.type !== 'pumpkin') {
+      html += '<div class="mcw-field"><label for="mcw-memory">' + esc(tr('mcw.config.memory')) +
+        '<span class="mcw-label-hint">' + esc(hint) + '</span></label><select id="mcw-memory" class="mcw-select">' + memOpts + '</select></div>';
+    }
     html += '<div class="mcw-field"><label for="mcw-port">' + esc(tr('mcw.config.port')) + '</label>' +
       '<input id="mcw-port" class="mcw-input" type="number" min="1024" max="65535" value="' + esc(f.port) + '"></div>';
     html += '<div class="mcw-field"><label for="mcw-players">' + esc(tr('mcw.config.players')) + '</label>' +
@@ -174,16 +186,20 @@
     const list = state.versions && Array.isArray(state.versions.versions) ? state.versions.versions : [];
     const vInfo = list.find(function (v) { return v.id === state.version; });
     const java = vInfo && vInfo.java ? Number(vInfo.java) : null;
-    const optText = tr('mcw.summary.optimizationValue', { view: 6, sim: 4 }) + (java ? ' · ' + tr('mcw.version.java', { v: java }) : '');
+    let optText = tr('mcw.summary.optimizationValue', { view: 6, sim: 4 });
+    if (state.type === 'pumpkin') optText += ' · ' + tr('mcw.summary.nativeRust');
+    else if (java) optText += ' · ' + tr('mcw.version.java', { v: java });
     const rows = [
       [tr('mcw.summary.name'), state.form.name],
       [tr('mcw.summary.device'), device ? (device.name || device.id) : state.deviceId],
-      [tr('mcw.summary.type'), (state.type === 'paper' ? 'Paper' : 'Vanilla') + ' ' + state.version],
-      [tr('mcw.summary.memory'), fmtMemory(state.form.memoryMb)],
+      [tr('mcw.summary.type'), typeLabel(state.type) + ' ' + state.version]
+    ];
+    if (state.type !== 'pumpkin') rows.push([tr('mcw.summary.memory'), fmtMemory(state.form.memoryMb)]);
+    rows.push(
       [tr('mcw.summary.port'), String(state.form.port)],
       [tr('mcw.summary.players'), String(state.form.maxPlayers)],
       [tr('mcw.summary.optimization'), optText]
-    ];
+    );
     let html = '<div class="mcw-summary">';
     rows.forEach(function (r) {
       html += '<div class="mcw-summary-row"><span>' + esc(r[0]) + '</span><strong>' + esc(r[1]) + '</strong></div>';
@@ -292,7 +308,9 @@
     const raw = String(text || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
     const flat = raw.replace(/\s+/g, ' ').trim();
     if (!flat) return { stage: 'prep' };
-    if (/Done\s*\(\s*[\d.,]+\s*s\s*\)\s*!/.test(flat)) return { done: true, stage: 'done' };
+    if (inst.type === 'pumpkin') {
+      if (/Server is now running|Started server; took/i.test(flat)) return { done: true, stage: 'done' };
+    } else if (/Done\s*\(\s*[\d.,]+\s*s\s*\)\s*!/.test(flat)) return { done: true, stage: 'done' };
 
     if (/Java no esta instalado/i.test(flat)) {
       return { error: tr('mcw.install.javaMissing', { v: inst.java || 21 }), stage: inst.stage };
@@ -309,7 +327,7 @@
     if (/OutOfMemoryError|Could not reserve enough space/i.test(flat)) {
       return { error: tr('mcw.install.outOfMemory', { ram: fmtMemory(inst.memoryMb) }), stage: inst.stage };
     }
-    if (/Error:\s*Could not find or load main class|UnsupportedClassVersionError|Encountered an unexpected exception|Exception in thread "main"|Stopping server/i.test(flat)) {
+    if (/Error:\s*Could not find or load main class|UnsupportedClassVersionError|Encountered an unexpected exception|Exception in thread "main"|Stopping server|panicked at|cannot execute binary|Exec format error/i.test(flat)) {
       const line = flat.match(/(?:ERROR|Exception|Error).{0,160}/);
       return { error: tr('mcw.install.errorDetected'), errorDetail: line ? line[0].trim() : '', stage: inst.stage };
     }
@@ -318,6 +336,7 @@
     if (/\[TWP\] Descargando/i.test(flat)) stage = 'download';
     if (/Downloading mojang_|Applying patches/i.test(flat)) stage = 'install';
     if (/Starting minecraft server|Loading properties|Preparing level|Preparing spawn|Starting Minecraft server on|This server is running/i.test(flat)) stage = 'start';
+    if (inst.type === 'pumpkin' && /Starting Pumpkin|Loading minecraft:|Server is now running/i.test(flat)) stage = 'start';
     if (inst.type !== 'paper' && stage === 'install') stage = 'start';
 
     let pct = null;
@@ -428,8 +447,8 @@
   function renderDone() {
     const srv = state.created && state.created.server ? state.created.server : {};
     const meta = [];
-    if (srv.type) meta.push((srv.type === 'paper' ? 'Paper' : 'Vanilla') + ' ' + (srv.version || ''));
-    if (srv.memoryMb) meta.push(fmtMemory(srv.memoryMb));
+    if (srv.type) meta.push(typeLabel(srv.type) + ' ' + (srv.version || ''));
+    if (srv.memoryMb && srv.type !== 'pumpkin') meta.push(fmtMemory(srv.memoryMb));
     if (srv.port) meta.push(tr('mcw.summary.port') + ' ' + srv.port);
     return '<div class="mcw-done">' +
       '<div class="mcw-done-icon"><i class="fa-solid fa-check"></i></div>' +
@@ -653,7 +672,7 @@
       server: null,
       type: state.type,
       version: state.version,
-      label: (state.type === 'paper' ? 'Paper' : 'Vanilla') + ' ' + state.version,
+      label: typeLabel(state.type) + ' ' + state.version,
       java: vInfo && vInfo.java ? Number(vInfo.java) : null,
       memoryMb: Number(state.form.memoryMb),
       port: Number(state.form.port),
