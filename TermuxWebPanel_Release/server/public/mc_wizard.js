@@ -357,7 +357,9 @@
       val = cur + Math.max(0.35, (r[1] - r[0]) * 0.045);
     }
     if (stage === 'download' && typeof pct === 'number') {
-      val = Math.max(val, 12 + (pct / 100) * 33);
+      const p = Math.max(0, Math.min(100, Math.round(pct)));
+      inst.downloadPct = p;
+      val = Math.max(val, 12 + (p / 100) * 33);
     }
     inst.stage = stage;
     inst.progress = Math.max(cur, Math.min(99, Math.min(r[1], val)));
