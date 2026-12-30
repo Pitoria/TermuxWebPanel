@@ -154,6 +154,29 @@ function renderMinimalistTabs(servers) {
     btn.onclick = () => selectGameServerConsole(s.id);
     container.appendChild(btn);
 
+    // Botón configurar ajustes del servidor
+    const btnEdit = document.createElement('button');
+    btnEdit.innerHTML = '<i class="fa-solid fa-gear" style="font-size: 11px;"></i>';
+    btnEdit.title = gsT('gs.configure');
+    btnEdit.style.cssText = `
+      margin-left: 6px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: none;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent-sky);
+      cursor: pointer;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    `;
+    btnEdit.onclick = (e) => {
+      e.stopPropagation();
+      openGameServerModal(s.id);
+    };
+    container.appendChild(btnEdit);
+
     // Botón eliminar (solo admin en el backend)
     const btnDel = document.createElement('button');
     btnDel.innerHTML = '<i class="fa-solid fa-trash-can" style="font-size: 11px;"></i>';
@@ -308,6 +331,115 @@ window.triggerGameServerAction = async function(serverId, action) {
   }
 };
 
+let gsSettingsSeq = 0;
+
+function gsSetVal(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.value = val == null ? '' : String(val);
+}
+
+function gsShowSettingsError(msg) {
+  const el = document.getElementById('edit-mc-error');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.style.display = msg ? '' : 'none';
+}
+
+function gsToggleWhitelistField() {
+  const sel = document.getElementById('edit-mc-whitelist');
+  const field = document.getElementById('edit-mc-whitelist-field');
+  if (!sel || !field) return;
+  field.style.display = sel.value === 'true' ? '' : 'none';
+}
+
+function gsSplitNames(raw) {
+  return String(raw == null ? '' : raw).split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+}
+
+function onGameServerSelectChange(serverId) {
+  fillGameServerModal(serverId || '');
+}
+
+function fillGameServerModal(serverId) {
+  const sel = document.getElementById('edit-server-select');
+  if (sel && sel.value !== (serverId || '')) sel.value = serverId || '';
+  const existing = activeGameServers.find(s => s.id === serverId);
+  const section = document.getElementById('gs-settings-section');
+  const loading = document.getElementById('gs-settings-loading');
+  const form = document.getElementById('gs-settings-form');
+  const unavail = document.getElementById('gs-settings-unavailable');
+  gsShowSettingsError('');
+  gsSettingsSeq++;
+  const seq = gsSettingsSeq;
+  if (unavail) { unavail.style.display = 'none'; unavail.textContent = ''; }
+
+  if (!existing) {
+    gsSetVal('edit-server-id', '');
+    gsSetVal('edit-server-name', '');
+    gsSetVal('edit-server-tmux', '');
+    gsSetVal('edit-server-dir', '');
+    gsSetVal('edit-server-start', './start.sh');
+    gsSetVal('edit-server-stop', 'stop');
+    gsSetVal('edit-server-agent', '');
+    if (section) section.style.display = 'none';
+    return;
+  }
+
+  gsSetVal('edit-server-id', existing.id);
+  gsSetVal('edit-server-name', existing.name);
+  gsSetVal('edit-server-tmux', existing.tmuxSession);
+  gsSetVal('edit-server-dir', existing.directory || '');
+  gsSetVal('edit-server-start', existing.startCommand || './start.sh');
+  gsSetVal('edit-server-stop', existing.stopCommand || '');
+  gsSetVal('edit-server-agent', existing.agentId || '');
+
+  // Precarga desde el entry; luego se refresca con los archivos reales
+  gsSetVal('edit-mc-motd', existing.motd || existing.name || '');
+  gsSetVal('edit-mc-online', existing.onlineMode === false ? 'false' : 'true');
+  gsSetVal('edit-mc-whitelist', existing.whitelist ? 'true' : 'false');
+  gsSetVal('edit-mc-whitelist-players', Array.isArray(existing.whitelistPlayers) ? existing.whitelistPlayers.join(', ') : (existing.whitelistPlayers || ''));
+  gsSetVal('edit-mc-ops', Array.isArray(existing.ops) ? existing.ops.join(', ') : (existing.ops || ''));
+  gsSetVal('edit-mc-perf', existing.optimized === false ? 'default' : 'optimized');
+  gsToggleWhitelistField();
+
+  if (section) section.style.display = '';
+  if (loading) loading.style.display = '';
+  if (form) form.style.display = 'none';
+
+  fetch(`/api/game-servers/${encodeURIComponent(existing.id)}/settings`, {
+    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+  }).then(async res => {
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) throw new Error(data.error || ('HTTP ' + res.status));
+    return data;
+  }).then(data => {
+    if (seq !== gsSettingsSeq) return;
+    if (!data.available || !data.settings) {
+      if (section) section.style.display = 'none';
+      return;
+    }
+    const st = data.settings;
+    gsSetVal('edit-mc-motd', st.motd || existing.name || '');
+    gsSetVal('edit-mc-online', st.onlineMode === false ? 'false' : 'true');
+    gsSetVal('edit-mc-whitelist', st.whitelist ? 'true' : 'false');
+    gsSetVal('edit-mc-whitelist-players', st.whitelistPlayers || '');
+    gsSetVal('edit-mc-ops', st.ops || '');
+    gsSetVal('edit-mc-perf', st.optimize ? 'optimized' : 'default');
+    gsToggleWhitelistField();
+    if (loading) loading.style.display = 'none';
+    if (form) form.style.display = '';
+  }).catch(err => {
+    if (seq !== gsSettingsSeq) return;
+    if (loading) loading.style.display = 'none';
+    if (form) form.style.display = 'none';
+    if (section) section.style.display = '';
+    if (unavail) {
+      unavail.style.display = '';
+      unavail.textContent = gsT('gs.settingsLoadError') + (err.message || '');
+    }
+  });
+}
+
 window.openGameServerModal = function(serverId = null) {
   const modal = document.getElementById('modal-game-server');
   if (!modal) return;
@@ -321,29 +453,28 @@ window.openGameServerModal = function(serverId = null) {
   }
   loadDiscoverAgents();
 
-  if (serverId) {
-    const s = activeGameServers.find(item => item.id === serverId);
-    if (s) {
-      document.getElementById('edit-server-id').value = s.id;
-      document.getElementById('edit-server-name').value = s.name;
-      document.getElementById('edit-server-tmux').value = s.tmuxSession;
-      document.getElementById('edit-server-dir').value = s.directory;
-      document.getElementById('edit-server-start').value = s.startCommand;
-      document.getElementById('edit-server-stop').value = s.stopCommand;
-      const agentField = document.getElementById('edit-server-agent');
-      if (agentField) agentField.value = s.agentId || '';
-      return;
-    }
+  const sel = document.getElementById('edit-server-select');
+  if (sel) {
+    sel.innerHTML = '';
+    const optNew = document.createElement('option');
+    optNew.value = '';
+    optNew.textContent = gsT('gs.newService');
+    sel.appendChild(optNew);
+    activeGameServers.forEach(s => {
+      const o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = (s.name || s.id) + (s.agentId ? ' · ' + (agentsById[s.agentId] || s.agentId) : '');
+      sel.appendChild(o);
+    });
   }
 
-  document.getElementById('edit-server-id').value = '';
-  document.getElementById('edit-server-name').value = '';
-  document.getElementById('edit-server-tmux').value = '';
-  document.getElementById('edit-server-dir').value = '';
-  document.getElementById('edit-server-start').value = './start.sh';
-  document.getElementById('edit-server-stop').value = 'stop';
-  const agentFieldNew = document.getElementById('edit-server-agent');
-  if (agentFieldNew) agentFieldNew.value = '';
+  let target = '';
+  if (serverId && activeGameServers.some(s => s.id === serverId)) {
+    target = serverId;
+  } else if (!serverId && selectedConsoleServerId && activeGameServers.some(s => s.id === selectedConsoleServerId)) {
+    target = selectedConsoleServerId;
+  }
+  fillGameServerModal(target);
 };
 
 window.closeGameServerModal = function() {
@@ -365,12 +496,63 @@ window.saveGameServerConfig = async function(e) {
   const agentField = document.getElementById('edit-server-agent');
   const agentId = agentField ? agentField.value : '';
 
+  const existing = activeGameServers.find(s => s.id === id);
+  const section = document.getElementById('gs-settings-section');
+  const form = document.getElementById('gs-settings-form');
+  const settingsVisible = !!(section && section.style.display !== 'none' && form && form.style.display !== 'none' && existing);
+  let savedSettings = null;
+
+  if (settingsVisible) {
+    gsShowSettingsError('');
+    const perf = (document.getElementById('edit-mc-perf') || {}).value || 'optimized';
+    const whitelist = (document.getElementById('edit-mc-whitelist') || {}).value === 'true';
+    const wlPlayersRaw = ((document.getElementById('edit-mc-whitelist-players') || {}).value || '').trim();
+    if (whitelist && gsSplitNames(wlPlayersRaw).length === 0) {
+      gsShowSettingsError(gsT('gs.invalidWhitelist'));
+      return;
+    }
+    const payload = {
+      motd: ((document.getElementById('edit-mc-motd') || {}).value || '').trim(),
+      onlineMode: ((document.getElementById('edit-mc-online') || {}).value || 'true') !== 'false',
+      whitelist,
+      whitelistPlayers: wlPlayersRaw,
+      ops: ((document.getElementById('edit-mc-ops') || {}).value || '').trim(),
+      optimize: perf === 'optimized',
+      perf
+    };
+    try {
+      const r = await fetch(`/api/game-servers/${encodeURIComponent(id)}/settings`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || data.success === false) throw new Error(data.error || ('HTTP ' + r.status));
+      savedSettings = data.settings || null;
+    } catch (err) {
+      gsShowSettingsError(err.message || gsT('gs.saveFailed'));
+      return;
+    }
+  }
+
   const servers = activeGameServers.map(toConfigEntry);
   const idx = servers.findIndex(s => s.id === id);
   const newObj = { id, name, tmuxSession, directory, startCommand, stopCommand, restartCommand: stopCommand, agentId };
 
   if (idx >= 0) {
-    servers[idx] = newObj;
+    servers[idx] = { ...servers[idx], ...newObj };
+    if (savedSettings) {
+      servers[idx].type = savedSettings.type || servers[idx].type;
+      servers[idx].motd = savedSettings.motd;
+      servers[idx].onlineMode = savedSettings.onlineMode;
+      servers[idx].whitelist = savedSettings.whitelist;
+      servers[idx].whitelistPlayers = gsSplitNames(savedSettings.whitelistPlayers);
+      servers[idx].ops = gsSplitNames(savedSettings.ops);
+      servers[idx].optimized = savedSettings.optimize;
+    }
   } else {
     servers.push(newObj);
   }
@@ -384,19 +566,36 @@ window.saveGameServerConfig = async function(e) {
       },
       body: JSON.stringify({ servers })
     });
-    if (res.ok) {
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || ('HTTP ' + res.status));
+    }
+    closeGameServerModal();
+    if (savedSettings && existing && existing.online) {
+      alert(gsT('gs.settingsSavedRestart'));
+    }
+    loadGameServersData();
+  } catch (err) {
+    if (savedSettings) {
+      alert(gsT('gs.settingsSavedBaseError') + (err.message || ''));
       closeGameServerModal();
       loadGameServersData();
+    } else {
+      alert(gsT('gs.saveError') + (err.message || ''));
     }
-  } catch (err) {
-    alert(gsT('gs.saveError') + err.message);
   }
 };
 
 // ---------- Detección de servicios activos ----------
 
 function toConfigEntry(s) {
+  const out = {};
+  Object.keys(s || {}).forEach(k => {
+    if (k === 'online' || k === 'memory' || k === 'agentOffline') return;
+    out[k] = s[k];
+  });
   return {
+    ...out,
     id: s.id,
     name: s.name,
     tmuxSession: s.tmuxSession,

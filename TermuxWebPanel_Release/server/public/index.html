@@ -41,7 +41,7 @@
   <!-- xterm.css -->
   <link rel="stylesheet" href="libs/xterm/xterm.css">
   <!-- CSS Personalizado -->
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -321,6 +321,11 @@
           <input type="hidden" id="edit-server-id" />
           <input type="hidden" id="edit-server-agent" />
 
+          <div class="gs-field">
+            <label data-i18n="gs.existingService">Servicio existente</label>
+            <select id="edit-server-select" class="gs-select" style="width:100%;" onchange="if(typeof onGameServerSelectChange === 'function') onGameServerSelectChange(this.value)"></select>
+          </div>
+
           <div class="gs-detect-box">
             <div class="gs-detect-header">
               <div class="gs-detect-title">
@@ -361,6 +366,55 @@
             <label data-i18n="gs.stopCmd">Stop Cmd</label>
             <input type="text" id="edit-server-stop" required class="gs-text-input gs-mono" />
           </div>
+
+          <div id="gs-settings-section" class="gs-settings-section" style="display:none;">
+            <div class="gs-settings-head">
+              <div class="gs-settings-title"><i class="fa-solid fa-sliders"></i> <span data-i18n="gs.settingsTitle">Ajustes del servidor</span></div>
+              <span class="gs-settings-badge" data-i18n="gs.settingsRestartHint">Se aplica al reiniciar</span>
+            </div>
+            <div id="gs-settings-loading" class="gs-settings-msg" data-i18n="gs.settingsLoading">Cargando ajustes...</div>
+            <div id="gs-settings-form" class="gs-settings-body" style="display:none;">
+              <div class="gs-field">
+                <label><span data-i18n="gs.motd">MOTD</span> <span class="gs-label-hint" data-i18n="gs.motdHint">Mensaje en la lista de servidores</span></label>
+                <input type="text" id="edit-mc-motd" class="gs-text-input" maxlength="100" autocomplete="off" />
+              </div>
+              <div class="gs-row">
+                <div class="gs-field">
+                  <label data-i18n="gs.onlineMode">Online mode</label>
+                  <select id="edit-mc-online" class="gs-select" style="width:100%;">
+                    <option value="true" data-i18n="gs.onlineYes">Sí — solo cuentas premium</option>
+                    <option value="false" data-i18n="gs.onlineNo">No — permite cuentas no premium</option>
+                  </select>
+                </div>
+                <div class="gs-field">
+                  <label data-i18n="gs.performance">Rendimiento</label>
+                  <select id="edit-mc-perf" class="gs-select" style="width:100%;">
+                    <option value="default" data-i18n="gs.perfDefault">Predeterminado — estándar</option>
+                    <option value="optimized" data-i18n="gs.perfOptimized">Optimizado — 6/4, menos mobs</option>
+                  </select>
+                </div>
+              </div>
+              <div class="gs-field">
+                <label data-i18n="gs.whitelist">Whitelist</label>
+                <select id="edit-mc-whitelist" class="gs-select" style="width:100%;" onchange="if(typeof gsToggleWhitelistField === 'function') gsToggleWhitelistField()">
+                  <option value="false" data-i18n="gs.whitelistNo">No</option>
+                  <option value="true" data-i18n="gs.whitelistYes">Sí — solo la lista</option>
+                </select>
+              </div>
+              <div id="edit-mc-whitelist-field" class="gs-field" style="display:none;">
+                <label data-i18n="gs.whitelistPlayers">Jugadores en whitelist</label>
+                <input type="text" id="edit-mc-whitelist-players" class="gs-text-input" autocomplete="off" data-i18n-placeholder="gs.playersPlaceholder" />
+              </div>
+              <div class="gs-field">
+                <label><span data-i18n="gs.ops">Ops (administradores)</span> <span class="gs-label-hint" data-i18n="gs.opsHint">Nivel 4 · separados por coma</span></label>
+                <input type="text" id="edit-mc-ops" class="gs-text-input" autocomplete="off" data-i18n-placeholder="gs.playersPlaceholder" />
+              </div>
+              <div id="edit-mc-error" class="gs-settings-error" style="display:none;"></div>
+              <div class="gs-settings-note" data-i18n="gs.applyRestart">Los cambios se aplican al reiniciar el servidor.</div>
+            </div>
+            <div id="gs-settings-unavailable" class="gs-settings-msg" style="display:none;"></div>
+          </div>
+
           <div class="gs-modal-actions">
             <button type="button" onclick="if(typeof closeGameServerModal === 'function') closeGameServerModal()" class="btn-secondary" data-i18n="common.cancel">Cancelar</button>
             <button type="submit" class="btn-primary" data-i18n="common.save">Guardar</button>
@@ -691,9 +745,9 @@ curl -o agent.py http://<span class="server-host-placeholder">localhost:3000</sp
   <script src="libs/xterm/xterm.js"></script>
   <script src="libs/xterm/xterm-addon-fit.js"></script>
   <!-- App JS -->
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
   <!-- Game Servers Logic -->
-  <script src="game_servers.js?v=6"></script>
+  <script src="game_servers.js?v=7"></script>
   <!-- Mago Nuevo Servidor -->
   <script src="mc_wizard.js?v=6"></script>
 </body>

@@ -601,6 +601,240 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     }, 20000);
   }
 
+  // ---------- Ajustes de servidores Minecraft existentes ----------
+
+  function resolveLocalDir(dir) {
+    const d = String(dir || '');
+    if (d === '~' || d.startsWith('~/') || d.startsWith('~\\')) {
+      return path.join(os.homedir(), d.slice(1).replace(/^[\\/]/, ''));
+    }
+    if (path.isAbsolute(d)) return d;
+    return path.join(os.homedir(), d);
+  }
+
+  function remoteJoin(dir, name) {
+    const base = String(dir || '').replace(/\/+$/, '');
+    return base ? base + '/' + name : name;
+  }
+
+  function fileOpsFor(srv) {
+    if (srv.agentId) {
+      const agent = getAgent(srv.agentId);
+      if (!agent) throw new Error('El agente ' + srv.agentId + ' está desconectado');
+      return {
+        read: (rel) => agentFileOp(agent, 'read_text', remoteJoin(srv.directory, rel)).then(r => r.content || ''),
+        write: (rel, content) => agentFileOp(agent, 'write_text', remoteJoin(srv.directory, rel), { content }),
+        mkdir: (rel) => agentFileOp(agent, 'mkdir', remoteJoin(srv.directory, rel)),
+        remove: (rel) => agentFileOp(agent, 'delete', remoteJoin(srv.directory, rel))
+      };
+    }
+    const base = resolveLocalDir(srv.directory);
+    return {
+      read: async (rel) => fs.readFileSync(path.join(base, rel), 'utf8'),
+      write: async (rel, content) => {
+        const p = path.join(base, rel);
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, content, 'utf8');
+      },
+      mkdir: async (rel) => { fs.mkdirSync(path.join(base, rel), { recursive: true }); },
+      remove: async (rel) => {
+        try { fs.unlinkSync(path.join(base, rel)); }
+        catch (e) { if (e.code !== 'ENOENT') throw e; }
+      }
+    };
+  }
+
+  async function readTextSafe(ops, rel) {
+    try { return await ops.read(rel); } catch (e) { return null; }
+  }
+
+  function parseProps(text) {
+    const map = {};
+    String(text || '').split(/\r?\n/).forEach(line => {
+      const t = line.trim();
+      if (!t || t.startsWith('#') || t.startsWith('!')) return;
+      const i = t.indexOf('=');
+      if (i < 0) return;
+      map[t.slice(0, i).trim()] = t.slice(i + 1).trim();
+    });
+    return map;
+  }
+
+  function updateProps(text, updates) {
+    const lines = String(text || '').split(/\r?\n/);
+    const remaining = { ...updates };
+    const out = lines.map(line => {
+      const t = line.trim();
+      if (!t || t.startsWith('#') || t.startsWith('!')) return line;
+      const i = line.indexOf('=');
+      if (i < 0) return line;
+      const key = line.slice(0, i).trim();
+      if (Object.prototype.hasOwnProperty.call(remaining, key)) {
+        const val = remaining[key];
+        delete remaining[key];
+        return key + '=' + val;
+      }
+      return line;
+    });
+    while (out.length && out[out.length - 1] === '') out.pop();
+    Object.keys(remaining).forEach(k => out.push(k + '=' + remaining[k]));
+    return out.join('\n') + '\n';
+  }
+
+  function stripTomlComment(s) {
+    let inStr = false, esc = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+      } else {
+        if (c === '"') inStr = true;
+        else if (c === '#') return s.slice(0, i);
+      }
+    }
+    return s;
+  }
+
+  function parseTomlScalar(raw) {
+    const s = stripTomlComment(String(raw || '')).trim();
+    if (/^"(?:[^"\\]|\\.)*"$/.test(s)) {
+      try { return JSON.parse(s); } catch (e) { return s.slice(1, -1); }
+    }
+    if (/^'.*'$/.test(s)) return s.slice(1, -1);
+    if (s === 'true') return true;
+    if (s === 'false') return false;
+    if (/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+    return s;
+  }
+
+  function parsePumpkinToml(text) {
+    const res = { top: {}, networkingJava: {} };
+    let section = '';
+    String(text || '').split(/\r?\n/).forEach(line => {
+      const t = line.trim();
+      if (!t || t.startsWith('#')) return;
+      const m = t.match(/^\[([^\]]+)\]/);
+      if (m) { section = m[1].trim(); return; }
+      const eq = t.indexOf('=');
+      if (eq < 0) return;
+      const key = t.slice(0, eq).trim();
+      const val = parseTomlScalar(t.slice(eq + 1));
+      if (!section) res.top[key] = val;
+      else if (section === 'networking.java') res.networkingJava[key] = val;
+    });
+    return res;
+  }
+
+  function upsertTomlKeys(text, updates) {
+    const lines = String(text || '').split(/\r?\n/);
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    const found = {};
+    Object.keys(updates).forEach(sec => { found[sec] = {}; });
+    let section = '';
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (!t || t.startsWith('#')) continue;
+      const m = t.match(/^\[([^\]]+)\]/);
+      if (m) { section = m[1].trim(); continue; }
+      const eq = t.indexOf('=');
+      if (eq < 0) continue;
+      const key = t.slice(0, eq).trim();
+      if (updates[section] && Object.prototype.hasOwnProperty.call(updates[section], key)) {
+        lines[i] = key + ' = ' + String(updates[section][key]);
+        found[section][key] = true;
+      }
+    }
+    Object.keys(updates).forEach(sec => {
+      const missing = Object.keys(updates[sec]).filter(k => !found[sec][k]);
+      if (!missing.length) return;
+      const newLines = missing.map(k => k + ' = ' + String(updates[sec][k]));
+      if (!sec) {
+        let idx = lines.findIndex(l => /^\s*\[/.test(l));
+        if (idx < 0) idx = lines.length;
+        lines.splice(idx, 0, ...newLines);
+      } else {
+        let start = lines.findIndex(l => {
+          const m = l.trim().match(/^\[([^\]]+)\]/);
+          return m && m[1].trim() === sec;
+        });
+        if (start < 0) {
+          while (lines.length && lines[lines.length - 1] === '') lines.pop();
+          lines.push('', '[' + sec + ']', ...newLines);
+        } else {
+          let end = lines.length;
+          for (let i = start + 1; i < lines.length; i++) {
+            if (/^\s*\[/.test(lines[i])) { end = i; break; }
+          }
+          let ins = end;
+          while (ins > start + 1 && lines[ins - 1].trim() === '') ins--;
+          lines.splice(ins, 0, ...newLines);
+        }
+      }
+    });
+    return lines.join('\n') + '\n';
+  }
+
+  function parseJsonPlayers(text) {
+    if (!text) return [];
+    try {
+      const arr = JSON.parse(text);
+      if (!Array.isArray(arr)) return [];
+      return arr.map(p => String((p && p.name) || '').trim()).filter(Boolean);
+    } catch (e) { return []; }
+  }
+
+  async function readServerSettings(srv) {
+    const ops = fileOpsFor(srv);
+    const propsText = await readTextSafe(ops, 'server.properties');
+    const pumpkinText = await readTextSafe(ops, 'pumpkin.toml');
+    let type = srv.type || '';
+    if (type === 'pumpkin' || (!type && pumpkinText != null && propsText == null)) {
+      if (pumpkinText == null) throw new Error('No se encontro pumpkin.toml en el servidor');
+      const parsed = parsePumpkinToml(pumpkinText);
+      const ji = parsed.networkingJava || {};
+      const top = parsed.top || {};
+      const view = Number.isFinite(ji.view_distance) ? ji.view_distance : 16;
+      const sim = Number.isFinite(ji.simulation_distance) ? ji.simulation_distance : 16;
+      const opsNames = parseJsonPlayers(await readTextSafe(ops, 'data/ops.json'));
+      const wlNames = parseJsonPlayers(await readTextSafe(ops, 'data/whitelist.json'));
+      const motd = typeof ji.motd === 'string' && ji.motd ? ji.motd : (srv.motd || srv.name || '');
+      return {
+        type: 'pumpkin',
+        motd,
+        onlineMode: ji.online_mode !== false,
+        whitelist: top.white_list === true || top.enforce_whitelist === true,
+        whitelistPlayers: wlNames.join(', '),
+        ops: opsNames.join(', '),
+        optimize: view <= 6 && sim <= 4,
+        viewDistance: view,
+        simulationDistance: sim
+      };
+    }
+    if (propsText == null) {
+      throw new Error('No se encontraron archivos de configuracion de Minecraft');
+    }
+    const props = parseProps(propsText);
+    const view = Number(props['view-distance']);
+    const sim = Number(props['simulation-distance']);
+    const v = Number.isFinite(view) && view > 0 ? view : 10;
+    const s = Number.isFinite(sim) && sim > 0 ? sim : 10;
+    const opsNames = parseJsonPlayers(await readTextSafe(ops, 'ops.json'));
+    const wlNames = parseJsonPlayers(await readTextSafe(ops, 'whitelist.json'));
+    return {
+      type: type || 'paper',
+      motd: props.motd || srv.motd || srv.name || '',
+      onlineMode: props['online-mode'] !== 'false',
+      whitelist: props['white-list'] === 'true',
+      whitelistPlayers: wlNames.join(', '),
+      ops: opsNames.join(', '),
+      optimize: v <= 6 && s <= 4,
+      viewDistance: v,
+      simulationDistance: s
+    };
+  }
+
   // ---------- Rutas ----------
 
   // Versiones disponibles para el mago
@@ -825,6 +1059,151 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     } else {
       res.status(400).json({ success: false, error: 'Invalid data' });
     }
+  });
+
+  // GET ajustes de un servidor Minecraft (leidos de los archivos reales)
+  router.get('/:id/settings', requireAdmin, async (req, res) => {
+    const srv = findServer(req.params.id);
+    if (!srv) return res.status(404).json({ success: false, error: 'Server not found' });
+    try {
+      const settings = await readServerSettings(srv);
+      settings.id = srv.id;
+      settings.name = srv.name || srv.id;
+      res.json({ success: true, available: true, settings });
+    } catch (e) {
+      const msg = e.message || 'No se pudieron leer los ajustes';
+      if (/No se encontr/.test(msg)) {
+        return res.json({ success: true, available: false, error: msg });
+      }
+      res.status(502).json({ success: false, error: msg });
+    }
+  });
+
+  // PUT ajustes de un servidor Minecraft (escribe server.properties / pumpkin.toml / listas / bukkit.yml)
+  router.put('/:id/settings', requireAdmin, async (req, res) => {
+    const servers = getGameServersConfig();
+    const srv = servers.find(s => s.id === req.params.id);
+    if (!srv) return res.status(404).json({ success: false, error: 'Server not found' });
+    if (!srv.directory) return res.status(400).json({ success: false, error: 'El servidor no tiene directorio configurado' });
+
+    const body = req.body || {};
+    let current;
+    try {
+      current = await readServerSettings(srv);
+    } catch (e) {
+      return res.status(400).json({ success: false, error: e.message });
+    }
+    if (srv.agentId && !getAgent(srv.agentId)) {
+      return res.status(400).json({ success: false, error: 'El agente ' + srv.agentId + ' está desconectado' });
+    }
+
+    const name = srv.name || srv.id;
+    const motd = (propsValue(body.motd == null ? current.motd : body.motd).slice(0, 100)) || name;
+    const onlineMode = !(body.onlineMode === false || body.onlineMode === 'false');
+    const whitelist = !!(body.whitelist === true || body.whitelist === 'true');
+    const optimize = !(body.optimize === false || body.optimize === 'false' || body.perf === 'default');
+
+    let opNames = [];
+    let wlNames = [];
+    try {
+      opNames = parsePlayerList(body.ops == null ? current.ops : body.ops, 'ops');
+      wlNames = parsePlayerList(body.whitelistPlayers == null ? current.whitelistPlayers : body.whitelistPlayers, 'whitelist');
+    } catch (e) {
+      return res.status(400).json({ success: false, error: e.message });
+    }
+    if (whitelist && wlNames.length === 0) {
+      return res.status(400).json({ success: false, error: 'La whitelist esta activada pero no tiene jugadores' });
+    }
+
+    let opsPlayers = [];
+    let wlPlayers = [];
+    try {
+      opsPlayers = await resolvePlayerEntries(opNames, onlineMode);
+      wlPlayers = await resolvePlayerEntries(wlNames, onlineMode);
+    } catch (e) {
+      return res.status(400).json({ success: false, error: e.message });
+    }
+
+    let fileOps;
+    try {
+      fileOps = fileOpsFor(srv);
+      if (current.type === 'pumpkin') {
+        const text = await fileOps.read('pumpkin.toml');
+        const updated = upsertTomlKeys(text, {
+          '': {
+            white_list: whitelist ? 'true' : 'false',
+            enforce_whitelist: whitelist ? 'true' : 'false'
+          },
+          'networking.java': {
+            online_mode: onlineMode ? 'true' : 'false',
+            view_distance: String(optimize ? 6 : 16),
+            simulation_distance: String(optimize ? 4 : 16),
+            motd: tomlString(motd)
+          }
+        });
+        await fileOps.write('pumpkin.toml', updated);
+        await fileOps.mkdir('data');
+        await fileOps.write('data/ops.json', buildOpsJson(opsPlayers));
+        await fileOps.write('data/whitelist.json', buildWhitelistJson(wlPlayers));
+      } else {
+        const text = await fileOps.read('server.properties');
+        const updated = updateProps(text, {
+          motd: propsValue(motd),
+          'online-mode': onlineMode ? 'true' : 'false',
+          'white-list': whitelist ? 'true' : 'false',
+          'enforce-whitelist': whitelist ? 'true' : 'false',
+          'view-distance': String(optimize ? 6 : 10),
+          'simulation-distance': String(optimize ? 4 : 10)
+        });
+        await fileOps.write('server.properties', updated);
+        await fileOps.write('ops.json', buildOpsJson(opsPlayers));
+        await fileOps.write('whitelist.json', buildWhitelistJson(wlPlayers));
+        if (current.type === 'paper') {
+          const existingBukkit = await readTextSafe(fileOps, 'bukkit.yml');
+          if (optimize) {
+            if (existingBukkit == null) await fileOps.write('bukkit.yml', BUKKIT_YML_OPTIMIZED);
+          } else if (existingBukkit != null && existingBukkit.trim() === BUKKIT_YML_OPTIMIZED.trim()) {
+            await fileOps.remove('bukkit.yml');
+          }
+        }
+      }
+    } catch (e) {
+      return res.status(500).json({ success: false, error: 'No se pudieron guardar los archivos: ' + e.message });
+    }
+
+    if (!srv.type) srv.type = current.type;
+    srv.motd = motd;
+    srv.onlineMode = onlineMode;
+    srv.whitelist = whitelist;
+    srv.whitelistPlayers = wlPlayers.map(p => p.name);
+    srv.ops = opsPlayers.map(p => p.name);
+    srv.optimized = optimize;
+    srv.updatedAt = new Date().toISOString();
+    saveGameServersConfig(servers);
+
+    logAudit(req, 'game_server_settings_updated', {
+      agent: srv.agentId || 'local',
+      target: name + (srv.tmuxSession ? ' (' + srv.tmuxSession + ')' : ''),
+      detail: 'online-mode=' + (onlineMode ? 'on' : 'off') +
+        ' - whitelist=' + (whitelist ? 'on (' + wlPlayers.length + ')' : 'off') +
+        ' - ops=' + (opsPlayers.length ? opsPlayers.map(p => p.name).join(',') : 'ninguno') +
+        ' - ' + (optimize ? 'optimizado' : 'predeterminado')
+    });
+
+    res.json({
+      success: true,
+      settings: {
+        id: srv.id,
+        name,
+        type: current.type,
+        motd,
+        onlineMode,
+        whitelist,
+        whitelistPlayers: wlPlayers.map(p => p.name).join(', '),
+        ops: opsPlayers.map(p => p.name).join(', '),
+        optimize
+      }
+    });
   });
 
   // GET consola
