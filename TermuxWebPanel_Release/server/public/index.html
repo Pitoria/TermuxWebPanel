@@ -41,7 +41,7 @@
   <!-- xterm.css -->
   <link rel="stylesheet" href="libs/xterm/xterm.css">
   <!-- CSS Personalizado -->
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 
@@ -275,8 +275,11 @@
           </div>
         </div>
         <div class="gs-top-actions">
-          <button onclick="if(typeof openGameServerModal === 'function') openGameServerModal()" class="btn-primary gs-btn-primary">
-            <i class="fa-solid fa-plus"></i> <span data-i18n="gs.configure">Configurar</span>
+          <button onclick="if(typeof openGameServerAddModal === 'function') openGameServerAddModal()" class="btn-primary gs-btn-primary">
+            <i class="fa-solid fa-plus"></i> <span data-i18n="gs.addService">Agregar servicio</span>
+          </button>
+          <button onclick="if(typeof openGameServerModal === 'function') openGameServerModal()" class="btn-secondary gs-btn-secondary">
+            <i class="fa-solid fa-gear"></i> <span data-i18n="gs.configure">Configurar</span>
           </button>
           <button onclick="if(typeof loadGameServersData === 'function') loadGameServersData()" class="btn-secondary gs-btn-secondary">
             <i class="fa-solid fa-rotate"></i> <span data-i18n="gs.refresh">Actualizar</span>
@@ -314,19 +317,19 @@
     <div id="modal-game-server" class="modal hidden" style="align-items: center; justify-content: center; z-index: 99999;">
       <div class="gs-modal-content">
         <div class="gs-modal-header">
-          <h3 data-i18n="gs.modalTitle">Configurar Servidor de Juegos</h3>
+          <h3 id="gs-modal-title">Configurar servidor</h3>
           <button onclick="if(typeof closeGameServerModal === 'function') closeGameServerModal()" class="gs-modal-close"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <form onsubmit="if(typeof saveGameServerConfig === 'function') saveGameServerConfig(event)" class="gs-modal-form">
           <input type="hidden" id="edit-server-id" />
           <input type="hidden" id="edit-server-agent" />
 
-          <div class="gs-field">
+          <div id="gs-selector-field" class="gs-field">
             <label data-i18n="gs.existingService">Servicio existente</label>
             <select id="edit-server-select" class="gs-select" style="width:100%;" onchange="if(typeof onGameServerSelectChange === 'function') onGameServerSelectChange(this.value)"></select>
           </div>
 
-          <div class="gs-detect-box">
+          <div id="gs-detect-box" class="gs-detect-box">
             <div class="gs-detect-header">
               <div class="gs-detect-title">
                 <i class="fa-solid fa-satellite-dish"></i> <span data-i18n="gs.detectTitle">DETECTAR SERVICIOS ACTIVOS</span>
@@ -344,28 +347,33 @@
               Elegí un equipo y tocá "Buscar" para ver sus sesiones de tmux.
             </div>
           </div>
-          <div class="gs-field">
-            <label data-i18n="common.name">Nombre</label>
-            <input type="text" id="edit-server-name" required class="gs-text-input" />
-          </div>
-          <div class="gs-row">
-            <div class="gs-field">
-              <label>Tmux</label>
-              <input type="text" id="edit-server-tmux" required class="gs-text-input gs-mono" />
+          <details id="gs-base-details" class="gs-base-details">
+            <summary data-i18n="gs.serviceData">Datos del servicio (nombre, tmux, comandos)</summary>
+            <div class="gs-base-fields">
+              <div class="gs-field">
+                <label data-i18n="common.name">Nombre</label>
+                <input type="text" id="edit-server-name" required class="gs-text-input" />
+              </div>
+              <div class="gs-row">
+                <div class="gs-field">
+                  <label>Tmux</label>
+                  <input type="text" id="edit-server-tmux" required class="gs-text-input gs-mono" />
+                </div>
+                <div class="gs-field">
+                  <label data-i18n="gs.startCmd">Start Cmd</label>
+                  <input type="text" id="edit-server-start" required class="gs-text-input gs-mono" />
+                </div>
+              </div>
+              <div class="gs-field">
+                <label data-i18n="gs.directory">Directorio</label>
+                <input type="text" id="edit-server-dir" required class="gs-text-input gs-mono" />
+              </div>
+              <div class="gs-field">
+                <label data-i18n="gs.stopCmd">Stop Cmd</label>
+                <input type="text" id="edit-server-stop" required class="gs-text-input gs-mono" />
+              </div>
             </div>
-            <div class="gs-field">
-              <label data-i18n="gs.startCmd">Start Cmd</label>
-              <input type="text" id="edit-server-start" required class="gs-text-input gs-mono" />
-            </div>
-          </div>
-          <div class="gs-field">
-            <label data-i18n="gs.directory">Directorio</label>
-            <input type="text" id="edit-server-dir" required class="gs-text-input gs-mono" />
-          </div>
-          <div class="gs-field">
-            <label data-i18n="gs.stopCmd">Stop Cmd</label>
-            <input type="text" id="edit-server-stop" required class="gs-text-input gs-mono" />
-          </div>
+          </details>
 
           <div id="gs-settings-section" class="gs-settings-section" style="display:none;">
             <div class="gs-settings-head">
@@ -745,9 +753,9 @@ curl -o agent.py http://<span class="server-host-placeholder">localhost:3000</sp
   <script src="libs/xterm/xterm.js"></script>
   <script src="libs/xterm/xterm-addon-fit.js"></script>
   <!-- App JS -->
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
   <!-- Game Servers Logic -->
-  <script src="game_servers.js?v=7"></script>
+  <script src="game_servers.js?v=8"></script>
   <!-- Mago Nuevo Servidor -->
   <script src="mc_wizard.js?v=6"></script>
 </body>

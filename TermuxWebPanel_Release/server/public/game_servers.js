@@ -9,6 +9,7 @@ let consolePollInterval = null;
 let agentsById = {};
 let discoverAgentsLoaded = false;
 let consoleHasContent = false;
+let gsModalMode = 'config';
 
 function gsT(key, vars) {
   return typeof t === 'function' ? t(key, vars) : key;
@@ -69,6 +70,11 @@ window.refreshGameServersLanguage = function() {
   const wrapper = document.getElementById('game-console-terminal-wrapper');
   if (wrapper && !consoleHasContent) {
     wrapper.textContent = gsT('gs.selectServer');
+  }
+
+  const modalTitle = document.getElementById('gs-modal-title');
+  if (modalTitle) {
+    modalTitle.textContent = gsT(gsModalMode === 'add' ? 'gs.addModalTitle' : 'gs.settingsModalTitle');
   }
 
   if (activeGameServers.length > 0) {
@@ -382,6 +388,8 @@ function fillGameServerModal(serverId) {
     gsSetVal('edit-server-stop', 'stop');
     gsSetVal('edit-server-agent', '');
     if (section) section.style.display = 'none';
+    if (loading) loading.style.display = 'none';
+    if (form) form.style.display = 'none';
     return;
   }
 
@@ -440,11 +448,25 @@ function fillGameServerModal(serverId) {
   });
 }
 
-window.openGameServerModal = function(serverId = null) {
+function gsApplyModalMode(mode) {
+  gsModalMode = mode === 'add' ? 'add' : 'config';
+  const isAdd = gsModalMode === 'add';
+  const title = document.getElementById('gs-modal-title');
+  if (title) title.textContent = gsT(isAdd ? 'gs.addModalTitle' : 'gs.settingsModalTitle');
+  const selectorField = document.getElementById('gs-selector-field');
+  if (selectorField) selectorField.style.display = isAdd ? 'none' : '';
+  const detectBox = document.getElementById('gs-detect-box');
+  if (detectBox) detectBox.style.display = isAdd ? '' : 'none';
+  const details = document.getElementById('gs-base-details');
+  if (details) details.open = isAdd;
+}
+
+function openGameServerModalWithMode(mode, serverId = null) {
   const modal = document.getElementById('modal-game-server');
   if (!modal) return;
   modal.style.display = 'flex';
   modal.classList.remove('hidden');
+  gsApplyModalMode(mode);
 
   const results = document.getElementById('discover-results');
   if (results) {
@@ -468,13 +490,28 @@ window.openGameServerModal = function(serverId = null) {
     });
   }
 
+  if (gsModalMode === 'add') {
+    fillGameServerModal('');
+    return;
+  }
+
   let target = '';
   if (serverId && activeGameServers.some(s => s.id === serverId)) {
     target = serverId;
-  } else if (!serverId && selectedConsoleServerId && activeGameServers.some(s => s.id === selectedConsoleServerId)) {
+  } else if (selectedConsoleServerId && activeGameServers.some(s => s.id === selectedConsoleServerId)) {
     target = selectedConsoleServerId;
+  } else if (activeGameServers.length > 0) {
+    target = activeGameServers[0].id;
   }
   fillGameServerModal(target);
+}
+
+window.openGameServerModal = function(serverId = null) {
+  openGameServerModalWithMode('config', serverId);
+};
+
+window.openGameServerAddModal = function() {
+  openGameServerModalWithMode('add', null);
 };
 
 window.closeGameServerModal = function() {
