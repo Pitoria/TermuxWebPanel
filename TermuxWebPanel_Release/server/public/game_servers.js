@@ -15,9 +15,194 @@ function gsT(key, vars) {
   return typeof t === 'function' ? t(key, vars) : key;
 }
 
+// ==========================================
+// CONSOLA: HISTORIAL (↑/↓) Y AUTOCOMPLETADO (Tab)
+// ==========================================
+
+const GS_HISTORY_KEY = 'twp_gs_cmd_history_v1';
+const GS_HISTORY_MAX = 150;
+
+const GS_COMMON_COMMANDS = [
+  'advancement', 'attribute', 'ban', 'ban-ip', 'banlist', 'bossbar', 'clear', 'clone',
+  'data', 'datapack', 'deop', 'difficulty', 'effect', 'enchant', 'execute', 'fill',
+  'function', 'gamemode', 'gamerule', 'give', 'help', 'kick', 'kill', 'list', 'locate',
+  'loot', 'me', 'msg', 'op', 'pardon', 'particle', 'perf', 'place', 'playsound', 'plugins',
+  'publish', 'reload', 'restart', 'save-all', 'save-off', 'save-on', 'say', 'schedule',
+  'scoreboard', 'seed', 'setblock', 'setidletimeout', 'setworldspawn', 'spawnpoint',
+  'spectate', 'spreadplayers', 'stop', 'stopsound', 'summon', 'tag', 'team', 'teleport',
+  'tell', 'tellraw', 'tick', 'time', 'title', 'tp', 'tps', 'trigger', 'version', 'weather',
+  'whitelist', 'worldborder', 'xp'
+];
+
+const GS_COMMON_ARGS = [
+  'true', 'false', 'day', 'night', 'clear', 'rain', 'thunder', 'survival', 'creative',
+  'adventure', 'spectator', '@a', '@p', '@s', '@r', 'keep', 'replace', 'destroy', 'add',
+  'remove', 'list', 'on', 'off', 'reload', 'reset'
+];
+
+let gsHistoryIndex = -1;
+let gsHistoryDraft = '';
+let gsCompletion = null;
+let gsConsoleListenersBound = false;
+
+function gsHistoryStore() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GS_HISTORY_KEY) || '{}');
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function gsHistoryFor(serverId) {
+  const all = gsHistoryStore();
+  const list = all[serverId || ''];
+  return Array.isArray(list) ? list.filter(item => typeof item === 'string' && item.trim()) : [];
+}
+
+function gsHistoryPush(serverId, command) {
+  gsResetConsoleNav();
+  if (!serverId || !command) return;
+  const all = gsHistoryStore();
+  const list = gsHistoryFor(serverId);
+  if (list[list.length - 1] !== command) list.push(command);
+  while (list.length > GS_HISTORY_MAX) list.shift();
+  all[serverId] = list;
+  try {
+    localStorage.setItem(GS_HISTORY_KEY, JSON.stringify(all));
+  } catch (err) { /* sin espacio o localStorage bloqueado */ }
+}
+
+function gsResetConsoleNav() {
+  gsHistoryIndex = -1;
+  gsHistoryDraft = '';
+  gsCompletion = null;
+}
+
+function gsTokenStart(value, pos) {
+  const before = value.slice(0, pos);
+  const m = before.match(/\S*$/);
+  return before.length - (m ? m[0].length : 0);
+}
+
+function gsTokenEnd(value, pos) {
+  const after = value.slice(pos);
+  const m = after.match(/^\S*/);
+  return pos + (m ? m[0].length : 0);
+}
+
+function gsCompletionCandidates(serverId, value, start, prefix) {
+  const isCommand = value.slice(0, start).trim() === '';
+  const lowerPrefix = prefix.toLowerCase();
+  const withSlash = isCommand && prefix.startsWith('/');
+  const seen = new Set();
+  const out = [];
+  const add = (word) => {
+    if (!word) return;
+    let candidate = String(word);
+    if (withSlash && !candidate.startsWith('/')) candidate = '/' + candidate;
+    if (!candidate.toLowerCase().startsWith(lowerPrefix)) return;
+    if (candidate.toLowerCase() === lowerPrefix) return;
+    if (seen.has(candidate)) return;
+    seen.add(candidate);
+    out.push(candidate);
+  };
+  const history = gsHistoryFor(serverId);
+  if (isCommand) {
+    GS_COMMON_COMMANDS.forEach(add);
+    for (let i = history.length - 1; i >= 0; i--) {
+      const first = String(history[i]).trim().split(/\s+/)[0];
+      if (first) add(first);
+    }
+  } else {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const words = String(history[i]).trim().split(/\s+/);
+      for (let j = 1; j < words.length; j++) add(words[j]);
+    }
+    GS_COMMON_ARGS.forEach(add);
+  }
+  return out;
+}
+
+function gsApplyCompletion(input) {
+  const value = input.value;
+  const pos = typeof input.selectionStart === 'number' ? input.selectionStart : value.length;
+  const start = gsTokenStart(value, pos);
+  const end = gsTokenEnd(value, pos);
+  const prefix = value.slice(start, end);
+  const canCycle = gsCompletion
+    && gsCompletion.serverId === selectedConsoleServerId
+    && gsCompletion.start === start
+    && gsCompletion.value === value
+    && gsCompletion.candidates.length > 0;
+  if (canCycle) {
+    gsCompletion.index = (gsCompletion.index + 1) % gsCompletion.candidates.length;
+  } else {
+    if (!prefix) return false;
+    const candidates = gsCompletionCandidates(selectedConsoleServerId, value, start, prefix);
+    if (!candidates.length) return false;
+    gsCompletion = { serverId: selectedConsoleServerId, start, candidates, index: 0, value: '' };
+  }
+  const word = gsCompletion.candidates[gsCompletion.index];
+  const nextValue = value.slice(0, start) + word + value.slice(end);
+  input.value = nextValue;
+  const caret = start + word.length;
+  try { input.setSelectionRange(caret, caret); } catch (err) {}
+  gsCompletion.value = nextValue;
+  return true;
+}
+
+function gsHandleConsoleKeydown(e) {
+  const input = e.target;
+  if (!input || input.id !== 'game-console-input') return;
+  if (e.isComposing) return;
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const list = gsHistoryFor(selectedConsoleServerId);
+    if (!list.length) return;
+    e.preventDefault();
+    gsCompletion = null;
+    if (e.key === 'ArrowUp') {
+      if (gsHistoryIndex === -1) {
+        gsHistoryDraft = input.value;
+        gsHistoryIndex = list.length - 1;
+      } else if (gsHistoryIndex > 0) {
+        gsHistoryIndex--;
+      }
+    } else if (gsHistoryIndex === -1) {
+      return;
+    } else if (gsHistoryIndex < list.length - 1) {
+      gsHistoryIndex++;
+    } else {
+      gsHistoryIndex = -1;
+      input.value = gsHistoryDraft;
+      try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) {}
+      return;
+    }
+    input.value = list[gsHistoryIndex];
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) {}
+  } else if (e.key === 'Tab') {
+    e.preventDefault();
+    gsApplyCompletion(input);
+  } else if (e.key === 'Escape') {
+    gsResetConsoleNav();
+  }
+}
+
+function gsBindConsoleInput() {
+  const input = document.getElementById('game-console-input');
+  if (!input || gsConsoleListenersBound) return;
+  gsConsoleListenersBound = true;
+  input.addEventListener('keydown', gsHandleConsoleKeydown);
+  input.addEventListener('input', gsResetConsoleNav);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   if (consolePollInterval) clearInterval(consolePollInterval);
+  gsBindConsoleInput();
 });
+
+if (document.readyState !== 'loading') gsBindConsoleInput();
 
 window.showGameServersView = function() {
   const viewDashboard = document.getElementById('view-dashboard');
@@ -60,7 +245,10 @@ window.hideGameServersView = function() {
 
 window.refreshGameServersLanguage = function() {
   const input = document.getElementById('game-console-input');
-  if (input) input.setAttribute('placeholder', gsT('gs.commandPlaceholder'));
+  if (input) {
+    input.setAttribute('placeholder', gsT('gs.commandPlaceholder'));
+    input.setAttribute('title', gsT('gs.commandHint'));
+  }
 
   const results = document.getElementById('discover-results');
   if (results && results.children.length === 0) {
@@ -257,6 +445,7 @@ function updateConsoleHeaderControls() {
 
 window.selectGameServerConsole = function(serverId) {
   selectedConsoleServerId = serverId;
+  gsResetConsoleNav();
   renderMinimalistTabs(activeGameServers);
   updateConsoleHeaderControls();
   refreshActiveConsoleLog();
@@ -292,7 +481,10 @@ window.sendGameConsoleCommand = async function(e) {
   if (!input || !input.value.trim() || !selectedConsoleServerId) return;
   
   const command = input.value.trim();
+  const historyServerId = selectedConsoleServerId;
   input.value = '';
+  gsHistoryPush(historyServerId, command);
+  gsResetConsoleNav();
 
   try {
     await fetch(`/api/game-servers/${selectedConsoleServerId}/action`, {

@@ -306,8 +306,8 @@
         <div id="game-console-terminal-wrapper" class="gs-terminal">[Selecciona un servidor arriba...]</div>
         
         <!-- INPUT -->
-        <form id="game-console-form" class="gs-form" onsubmit="if(typeof sendGameConsoleCommand === 'function') sendGameConsoleCommand(event)">
-          <input type="text" id="game-console-input" class="gs-input" placeholder="Comando (ej. /say Hola)..." data-i18n-placeholder="gs.commandPlaceholder" />
+        <form id="game-console-form" class="gs-form" autocomplete="off" onsubmit="if(typeof sendGameConsoleCommand === 'function') sendGameConsoleCommand(event)">
+          <input type="text" id="game-console-input" class="gs-input" placeholder="Comando (ej. /say Hola)..." data-i18n-placeholder="gs.commandPlaceholder" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" title="Historial: ↑/↓ · Autocompletar: Tab" />
           <button type="submit" class="btn-primary gs-send-btn" data-i18n="gs.send">Enviar</button>
         </form>
       </div>
@@ -753,9 +753,9 @@ curl -o agent.py http://<span class="server-host-placeholder">localhost:3000</sp
   <script src="libs/xterm/xterm.js"></script>
   <script src="libs/xterm/xterm-addon-fit.js"></script>
   <!-- App JS -->
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
   <!-- Game Servers Logic -->
-  <script src="game_servers.js?v=8"></script>
+  <script src="game_servers.js?v=9"></script>
   <!-- Mago Nuevo Servidor -->
   <script src="mc_wizard.js?v=6"></script>
 </body>
