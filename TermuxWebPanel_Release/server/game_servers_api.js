@@ -800,8 +800,12 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       const opsNames = parseJsonPlayers(await readTextSafe(ops, 'data/ops.json'));
       const wlNames = parseJsonPlayers(await readTextSafe(ops, 'data/whitelist.json'));
       const motd = typeof ji.motd === 'string' && ji.motd ? ji.motd : (srv.motd || srv.name || '');
+      const portMatch = String(ji.address || '').match(/:(\d{1,5})\s*$/);
+      const parsedPort = portMatch ? Number(portMatch[1]) : 25565;
+      const port = Number.isFinite(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 25565;
       return {
         type: 'pumpkin',
+        port,
         motd,
         onlineMode: ji.online_mode !== false,
         whitelist: top.white_list === true || top.enforce_whitelist === true,
@@ -822,8 +826,11 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     const s = Number.isFinite(sim) && sim > 0 ? sim : 10;
     const opsNames = parseJsonPlayers(await readTextSafe(ops, 'ops.json'));
     const wlNames = parseJsonPlayers(await readTextSafe(ops, 'whitelist.json'));
+    const parsedPort = Number(props['server-port']);
+    const port = Number.isFinite(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 25565;
     return {
       type: type || 'paper',
+      port,
       motd: props.motd || srv.motd || srv.name || '',
       onlineMode: props['online-mode'] !== 'false',
       whitelist: props['white-list'] === 'true',
@@ -833,6 +840,23 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       viewDistance: v,
       simulationDistance: s
     };
+  }
+
+  const legacyPortCache = new Map();
+
+  async function effectivePort(srv) {
+    const direct = Number(srv && srv.port);
+    if (Number.isFinite(direct) && direct >= 1 && direct <= 65535) return direct;
+    const key = [(srv && srv.id) || '', (srv && srv.agentId) || '', (srv && srv.directory) || ''].join('|');
+    if (legacyPortCache.has(key)) return legacyPortCache.get(key);
+    let found = null;
+    try {
+      const st = await readServerSettings(srv);
+      const p = Number(st && st.port);
+      if (Number.isFinite(p) && p >= 1 && p <= 65535) found = p;
+    } catch (e) { /* sin datos: se reintenta despues */ }
+    if (found) legacyPortCache.set(key, found);
+    return found;
   }
 
   // ---------- Rutas ----------
@@ -895,7 +919,12 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       if (!agent) return res.status(400).json({ success: false, error: 'El dispositivo no esta conectado' });
 
       const current = getGameServersConfig();
-      const portOwner = current.find(s => (s.agentId || '') === agentId && Number(s.port) === port);
+      const sameDevice = current.filter(s => (s.agentId || '') === agentId);
+      let portOwner = null;
+      for (const s of sameDevice) {
+        const ep = await effectivePort(s);
+        if (ep === port) { portOwner = s; break; }
+      }
       if (portOwner) {
         return res.status(409).json({ success: false, error: 'El puerto ' + port + ' ya está en uso por "' + (portOwner.name || portOwner.id) + '" en ese dispositivo' });
       }
@@ -1049,9 +1078,14 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     }
   });
 
-  // GET configuración
-  router.get('/', (req, res) => {
-    res.json(getGameServersConfig());
+  // GET configuración (completa puertos faltantes de configs viejas)
+  router.get('/', async (req, res) => {
+    const servers = getGameServersConfig();
+    await Promise.all(servers.map(async (s) => {
+      const p = await effectivePort(s);
+      if (p) s.port = p;
+    }));
+    res.json(servers);
   });
 
   // POST actualizar configuración
