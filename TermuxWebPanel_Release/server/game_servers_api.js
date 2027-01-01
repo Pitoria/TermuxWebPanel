@@ -1605,5 +1605,67 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     res.json({ success: true });
   });
 
+  // AUTO-RESTART SCHEDULE
+  router.put('/:id/auto-restart', requireAdmin, (req, res) => {
+    const servers = getGameServersConfig();
+    const srv = servers.find(s => s.id === req.params.id);
+    if (!srv) return res.status(404).json({ success: false, error: 'Server not found' });
+    const enabled = Boolean(req.body && req.body.enabled);
+    const time = String((req.body && req.body.time) || '05:00').trim();
+    if (!/^\d{2}:\d{2}$/.test(time)) {
+      return res.status(400).json({ success: false, error: 'Formato de hora inválido (HH:MM)' });
+    }
+    srv.autoRestart = { enabled, time };
+    saveGameServersConfig(servers);
+    res.json({ success: true, autoRestart: srv.autoRestart });
+  });
+
+  const lastAutoRestartByServer = new Map();
+  setInterval(async () => {
+    try {
+      const now = new Date();
+      const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      const today = now.toISOString().slice(0, 10);
+      const servers = getGameServersConfig();
+      for (const srv of servers) {
+        if (!srv.autoRestart || !srv.autoRestart.enabled || srv.autoRestart.time !== hhmm) continue;
+        if (lastAutoRestartByServer.get(srv.id) === today) continue;
+        lastAutoRestartByServer.set(srv.id, today);
+        if (!srv.agentId) continue;
+        const agent = getAgent(srv.agentId);
+        if (!agent) continue;
+        const relDir = !!srv.directory && !path.isAbsolute(srv.directory) && !srv.directory.startsWith('~');
+        let effectiveStart = srv.startCommand;
+        if (relDir && effectiveStart && !/^cd\s/.test(effectiveStart)) {
+          effectiveStart = 'cd "' + srv.directory.replace(/"/g, '\\"') + '" && ' + effectiveStart;
+        }
+        try {
+          await agentRequest(agent, {
+            type: 'tmux_op',
+            action: 'stop',
+            session: srv.tmuxSession,
+            stopCommand: srv.stopCommand,
+            directory: relDir ? '' : srv.directory,
+            reqId: newReqId()
+          }, 40000);
+          setTimeout(() => {
+            const ag = getAgent(srv.agentId);
+            if (!ag) return;
+            agentRequest(ag, {
+              type: 'tmux_op',
+              action: 'start',
+              session: srv.tmuxSession,
+              startCommand: effectiveStart,
+              directory: relDir ? '' : srv.directory,
+              reqId: newReqId()
+            }, 40000).catch(() => {});
+          }, 15000);
+        } catch (e) {
+          console.error('Auto-restart error for', srv.id, e.message);
+        }
+      }
+    } catch {}
+  }, 60000);
+
   return router;
 };
