@@ -554,19 +554,47 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     ].join('\n') + '\n';
   }
 
+  function normalizeJavaVersion(raw, fallback) {
+    const n = Math.round(Number(raw));
+    if (Number.isFinite(n) && n >= 8 && n <= 25) return n;
+    return fallback || 21;
+  }
+
+  function validateDownloadUrl(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return { error: 'Falta la URL del servidor' };
+    if (s.length > 2000) return { error: 'La URL es demasiado larga (maximo 2000 caracteres)' };
+    if (/[\x00-\x1f\x7f]/.test(s)) return { error: 'La URL tiene caracteres invalidos' };
+    let u;
+    try { u = new URL(s); } catch (e) { return { error: 'La URL no es valida' }; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+      return { error: 'La URL debe empezar con http:// o https://' };
+    }
+    if (!u.hostname) return { error: 'La URL no es valida' };
+    u.hash = '';
+    let base = '';
+    try { base = decodeURIComponent(String(u.pathname || '').split('/').filter(Boolean).pop() || ''); }
+    catch (e) { base = String(u.pathname || '').split('/').pop() || ''; }
+    base = cleanJarName(base).replace(/[^A-Za-z0-9._+-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    if (!base) base = 'server.jar';
+    if (!/\.jar$/i.test(base)) base += '.jar';
+    return { url: u.toString(), host: u.host, fileName: base };
+  }
+
   function buildCustomStartScript(opts) {
     const memoryMb = Number(opts.memoryMb) || 1024;
+    const javaNote = normalizeJavaVersion(opts.java, 21);
     return [
       '#!/usr/bin/env bash',
       'set -u',
       'if ! command -v java >/dev/null 2>&1; then',
-      '  echo "[TWP] Java no esta instalado. Instala Java 21+ (ej: pkg install openjdk-21) y volve a iniciar."',
+      '  echo "[TWP] Java no esta instalado. Instala Java ' + javaNote + '+ (ej: pkg install openjdk-' + javaNote + ') y volve a iniciar."',
       '  sleep 30',
       '  exit 1',
       'fi',
       'JAVA_MAJOR=$(java -version 2>&1 | head -n 1 | sed -E \'s/.*version "([0-9]+).*/\\1/\')',
-      'if [ -n "$JAVA_MAJOR" ] && [ "$JAVA_MAJOR" -lt 21 ] 2>/dev/null; then',
-      '  echo "[TWP] Aviso: Java $JAVA_MAJOR detectado, se recomienda Java 21+."',
+      'if [ -n "$JAVA_MAJOR" ] && [ "$JAVA_MAJOR" -lt ' + javaNote + ' ] 2>/dev/null; then',
+      '  echo "[TWP] Aviso: Java $JAVA_MAJOR detectado, se recomienda Java ' + javaNote + '+."',
       'fi',
       'if [ ! -f server.jar ]; then echo "[TWP] Falta el archivo server.jar."; sleep 30; exit 1; fi',
       'exec java -Xms' + Math.min(memoryMb, 512) + 'M -Xmx' + memoryMb + 'M -jar server.jar nogui'
@@ -1047,7 +1075,8 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       const type = String(body.type || '').toLowerCase();
       const rawVersion = String(body.version || '').trim();
       const isCustom = type === 'custom';
-      const version = isCustom ? 'custom' : rawVersion;
+      const isUrl = type === 'url';
+      const version = isCustom ? 'custom' : isUrl ? 'url' : rawVersion;
       let memoryMb = Math.round(Number(body.memoryMb));
       let port = Math.round(Number(body.port));
       let maxPlayers = Math.round(Number(body.maxPlayers));
@@ -1061,8 +1090,8 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
 
       if (!agentId) return res.status(400).json({ success: false, error: 'Elegi un dispositivo' });
       if (!name) return res.status(400).json({ success: false, error: 'Falta el nombre del servidor' });
-      if (type !== 'paper' && type !== 'vanilla' && type !== 'pumpkin' && type !== 'custom') return res.status(400).json({ success: false, error: 'Tipo de servidor invalido' });
-      if (!isCustom && !/^[A-Za-z0-9._+-]+$/.test(version)) return res.status(400).json({ success: false, error: 'Version invalida' });
+      if (type !== 'paper' && type !== 'vanilla' && type !== 'pumpkin' && type !== 'custom' && type !== 'url') return res.status(400).json({ success: false, error: 'Tipo de servidor invalido' });
+      if (!isCustom && !isUrl && !/^[A-Za-z0-9._+-]+$/.test(version)) return res.status(400).json({ success: false, error: 'Version invalida' });
       let jarName = '';
       let jarSizeReq = 0;
       let customUp = null;
@@ -1089,6 +1118,12 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
           return res.status(400).json({ success: false, error: 'El jar supera el maximo de ' + Math.round(JAR_MAX_BYTES / 1048576) + ' MB' });
         }
       }
+      let urlInfo = null;
+      if (isUrl) {
+        urlInfo = validateDownloadUrl(body.url);
+        if (urlInfo.error) return res.status(400).json({ success: false, error: urlInfo.error });
+      }
+      const customJava = isCustom ? normalizeJavaVersion(body.javaVersion, 21) : 21;
       if (!Number.isFinite(memoryMb)) memoryMb = 1024;
       memoryMb = Math.max(256, Math.min(16384, Math.round(memoryMb / 128) * 128));
       if (!Number.isFinite(port)) port = 25565;
@@ -1132,8 +1167,10 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       }
 
       const dl = isCustom
-        ? { url: null, filename: 'server.jar', java: 21, flags: [] }
-        : type === 'paper' ? await resolvePaperDownload(version) : type === 'pumpkin' ? await resolvePumpkinDownload(version) : await resolveVanillaDownload(version);
+        ? { url: null, filename: 'server.jar', java: customJava, flags: [] }
+        : isUrl
+          ? { url: urlInfo.url, filename: urlInfo.fileName, java: 21, flags: [] }
+          : type === 'paper' ? await resolvePaperDownload(version) : type === 'pumpkin' ? await resolvePumpkinDownload(version) : await resolveVanillaDownload(version);
 
       let slug;
       if (customUp) {
@@ -1150,7 +1187,9 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       const startCommand = 'bash start.sh';
       const label = isCustom
         ? ('Tu jar ' + jarName)
-        : (type === 'paper' ? 'Paper' : type === 'pumpkin' ? 'Pumpkin' : 'Vanilla') + ' ' + version;
+        : isUrl
+          ? ('URL ' + urlInfo.fileName)
+          : (type === 'paper' ? 'Paper' : type === 'pumpkin' ? 'Pumpkin' : 'Vanilla') + ' ' + version;
 
       let files;
       if (type === 'pumpkin') {
@@ -1165,7 +1204,7 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
           'eula.txt': 'eula=true\n',
           'server.properties': buildServerProperties({ name, motd, port, maxPlayers, difficulty, gamemode, onlineMode, whitelist, optimize }),
           'start.sh': isCustom
-            ? buildCustomStartScript({ memoryMb })
+            ? buildCustomStartScript({ memoryMb, java: customJava })
             : buildStartScript({ url: dl.url, label, version, flags: dl.flags, java: dl.java, memoryMb })
         };
         if (opsPlayers.length) files['ops.json'] = buildOpsJson(opsPlayers);
@@ -1212,6 +1251,7 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
         optimized: optimize,
         java: dl.java || null,
         ...(isCustom ? { jarName, jarSize: jarSizeReq } : {}),
+        ...(isUrl ? { jarName: urlInfo.fileName, sourceHost: urlInfo.host } : {}),
         createdAt: new Date().toISOString()
       };
       current.push(entry);

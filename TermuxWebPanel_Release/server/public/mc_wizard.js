@@ -25,6 +25,11 @@
     versionsError: '',
     jarFile: null,
     jarError: '',
+    jarInfo: null,
+    jarChecking: false,
+    jarInspectSeq: 0,
+    url: '',
+    urlError: '',
     form: { name: '', memoryMb: 1024, port: 25565, maxPlayers: 20, difficulty: 'normal', gamemode: 'survival', motd: '', onlineMode: true, whitelist: false, whitelistPlayers: '', ops: '', perf: 'optimized' },
     suggestedMb: 1024,
     memoryTouched: false,
@@ -66,14 +71,195 @@
     if (type === 'paper') return 'Paper';
     if (type === 'pumpkin') return 'Pumpkin';
     if (type === 'custom') return tr('mcw.type.customShort');
+    if (type === 'url') return tr('mcw.type.urlShort');
     return 'Vanilla';
+  }
+  function jarKindKey(kind) {
+    const map = {
+      paper: 'mcw.jar.kind.paper', vanilla: 'mcw.jar.kind.vanilla',
+      fabric: 'mcw.jar.kind.fabric', quilt: 'mcw.jar.kind.quilt',
+      forge: 'mcw.jar.kind.forge', neoforge: 'mcw.jar.kind.neoforge',
+      server: 'mcw.jar.kind.server', unknown: 'mcw.jar.kind.unknown'
+    };
+    return map[kind] || map.unknown;
+  }
+  function jarInfoParts(info) {
+    const parts = [];
+    if (!info) return parts;
+    parts.push(tr(jarKindKey(info.kind)));
+    if (info.version) parts.push(info.version);
+    if (info.java) parts.push(tr('mcw.version.java', { v: info.java }));
+    return parts;
+  }
+  function parseDownloadUrl(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return { error: 'mcw.url.empty' };
+    if (s.length > 2000) return { error: 'mcw.url.tooLong' };
+    if (/[\x00-\x1f\x7f]/.test(s)) return { error: 'mcw.url.invalid' };
+    let u;
+    try { u = new URL(s); } catch (e) { return { error: 'mcw.url.invalid' }; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return { error: 'mcw.url.protocol' };
+    if (!u.hostname) return { error: 'mcw.url.invalid' };
+    u.hash = '';
+    let base = '';
+    try { base = decodeURIComponent(String(u.pathname || '').split('/').filter(Boolean).pop() || ''); }
+    catch (e) { base = String(u.pathname || '').split('/').pop() || ''; }
+    base = base.replace(/[^A-Za-z0-9._+-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'server.jar';
+    if (!/\.jar$/i.test(base)) base += '.jar';
+    return { url: u.toString(), host: u.host, fileName: base };
+  }
+  function parseManifestText(text) {
+    const out = {};
+    let lastKey = '';
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      if (/^\s/.test(line) && lastKey) { out[lastKey] += line.trim(); return; }
+      const i = line.indexOf(':');
+      if (i <= 0) return;
+      lastKey = line.slice(0, i).trim().toLowerCase();
+      out[lastKey] = line.slice(i + 1).trim();
+    });
+    return out;
+  }
+  async function inflateRawBytes(bytes) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('no inflate');
+    const ds = new DecompressionStream('deflate-raw');
+    const stream = new Blob([bytes]).stream().pipeThrough(ds);
+    const ab = await new Response(stream).arrayBuffer();
+    return new Uint8Array(ab);
+  }
+  async function readZipEntryText(file, meta) {
+    if (!meta || meta.uncompSize > 2 * 1024 * 1024 || meta.compSize > 1024 * 1024) return '';
+    const headerBuf = await file.slice(meta.localOffset, meta.localOffset + 30).arrayBuffer();
+    const hv = new DataView(headerBuf);
+    if (hv.byteLength < 30 || hv.getUint32(0, true) !== 0x04034b50) return '';
+    const nameLen = hv.getUint16(26, true);
+    const extraLen = hv.getUint16(28, true);
+    const start = meta.localOffset + 30 + nameLen + extraLen;
+    const dataBuf = await file.slice(start, start + meta.compSize).arrayBuffer();
+    let bytes = new Uint8Array(dataBuf);
+    if (meta.method === 8) bytes = await inflateRawBytes(bytes);
+    else if (meta.method !== 0) return '';
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+  async function inspectJarFile(file) {
+    const size = Number(file && file.size) || 0;
+    if (!size) return { blocked: true, errorKey: 'mcw.jar.empty' };
+    const tailLen = Math.min(size, 65557);
+    const tailBuf = await file.slice(size - tailLen, size).arrayBuffer();
+    const tail = new Uint8Array(tailBuf);
+    const tv = new DataView(tailBuf);
+    let eocd = -1;
+    let fallback = -1;
+    for (let i = tail.length - 22; i >= 0; i--) {
+      if (tv.getUint32(i, true) !== 0x06054b50) continue;
+      const commentLen = tv.getUint16(i + 20, true);
+      if (i + 22 + commentLen === tail.length) { eocd = i; break; }
+      if (fallback < 0) fallback = i;
+    }
+    if (eocd < 0) eocd = fallback;
+    if (eocd < 0) return { blocked: true, errorKey: 'mcw.jar.badZip' };
+    const cdSize = tv.getUint32(eocd + 12, true);
+    const cdOffset = tv.getUint32(eocd + 16, true);
+    if (cdOffset === 0xffffffff || cdSize === 0xffffffff) {
+      return { blocked: false, kind: 'unknown', version: '', java: null };
+    }
+    if (!cdSize || !cdOffset || cdOffset >= size) {
+      return { blocked: true, errorKey: 'mcw.jar.badZip' };
+    }
+    const readSize = Math.min(cdSize, 8 * 1024 * 1024);
+    const cdBuf = await file.slice(cdOffset, cdOffset + readSize).arrayBuffer();
+    const cd = new Uint8Array(cdBuf);
+    const dv = new DataView(cdBuf);
+    const names = new Set();
+    const wanted = {};
+    ['meta-inf/manifest.mf', 'version.json', 'install_profile.json', 'plugin.yml', 'paper-plugin.yml',
+      'bungee.yml', 'fabric.mod.json', 'quilt.mod.json', 'fabric-server-launch.properties',
+      'fabric-server-launcher.properties', 'quilt-server-launch.properties', 'meta-inf/mods.toml',
+      'meta-inf/neoforge.mods.toml'].forEach(function (n) { wanted[n] = true; });
+    const entries = {};
+    let p = 0;
+    let count = 0;
+    let prefixData = false;
+    let prefixMaven = false;
+    let prefixPaperclip = false;
+    let prefixForge = false;
+    let prefixNeo = false;
+    while (p + 46 <= cd.length && count < 20000) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true);
+      const compSize = dv.getUint32(p + 20, true);
+      const uncompSize = dv.getUint32(p + 24, true);
+      const nameLen = dv.getUint16(p + 28, true);
+      const extraLen = dv.getUint16(p + 30, true);
+      const commentLen = dv.getUint16(p + 32, true);
+      const localOffset = dv.getUint32(p + 42, true);
+      if (p + 46 + nameLen > cd.length) break;
+      const name = new TextDecoder('utf-8').decode(cd.subarray(p + 46, p + 46 + nameLen)).replace(/\\/g, '/');
+      const lower = name.toLowerCase();
+      names.add(lower);
+      if (lower.indexOf('data/') === 0) prefixData = true;
+      if (lower.indexOf('maven/') === 0) prefixMaven = true;
+      if (lower.indexOf('io/papermc/paperclip/') === 0) prefixPaperclip = true;
+      if (lower.indexOf('net/minecraftforge/') === 0) prefixForge = true;
+      if (lower.indexOf('net/neoforged/') === 0) prefixNeo = true;
+      if (wanted[lower] && !entries[lower]) {
+        entries[lower] = { method: method, compSize: compSize, uncompSize: uncompSize, localOffset: localOffset };
+      }
+      p += 46 + nameLen + extraLen + commentLen;
+      count++;
+    }
+    if (count === 0) return { blocked: true, errorKey: 'mcw.jar.badZip' };
+    let mainClass = '';
+    try {
+      const manifestText = await readZipEntryText(file, entries['meta-inf/manifest.mf']);
+      if (manifestText) mainClass = parseManifestText(manifestText)['main-class'] || '';
+    } catch (e) { /* manifiesto opcional */ }
+    let versionId = '';
+    let javaVer = null;
+    try {
+      const versionText = await readZipEntryText(file, entries['version.json']);
+      if (versionText) {
+        const vj = JSON.parse(versionText);
+        const rawId = String((vj && (vj.id || vj.name)) || '').trim();
+        if (rawId.length <= 24 && /^[A-Za-z0-9._+ -]+$/.test(rawId)) versionId = rawId;
+        const jm = vj && vj.javaVersion && Number(vj.javaVersion.majorVersion);
+        if (Number.isFinite(jm) && jm >= 8 && jm <= 25) javaVer = Math.round(jm);
+      }
+    } catch (e) { /* version.json opcional */ }
+    const lcMain = String(mainClass || '').toLowerCase();
+    const hasPlugin = names.has('plugin.yml') || names.has('paper-plugin.yml') || names.has('bungee.yml');
+    const hasLaunch = names.has('fabric-server-launch.properties') || names.has('fabric-server-launcher.properties') || names.has('quilt-server-launch.properties');
+    const serverMain = /net\.minecraft|paperclip|craftbukkit|spigot|fabricmc|quiltmc|minecraftforge|neoforge|cpw\.mods|bootstraplauncher|md_5\.bungee/.test(lcMain);
+    const hasServerMarker = serverMain || prefixPaperclip || names.has('net/minecraft/server/main.class') ||
+      names.has('org/bukkit/craftbukkit/main.class') || names.has('version.json') || hasLaunch || names.has('patch.properties');
+    const installer = names.has('install_profile.json') && (names.has('version.json') || names.has('modlist.json') || prefixData || prefixMaven);
+    if (installer) return { blocked: true, errorKey: 'mcw.jar.isInstaller' };
+    if (hasPlugin && !hasServerMarker) return { blocked: true, errorKey: 'mcw.jar.isPlugin' };
+    const hasModMarker = names.has('fabric.mod.json') || names.has('quilt.mod.json') ||
+      names.has('meta-inf/mods.toml') || names.has('meta-inf/neoforge.mods.toml');
+    if (hasModMarker && !hasServerMarker) return { blocked: true, errorKey: 'mcw.jar.isMod' };
+    let kind = 'unknown';
+    if (hasLaunch || names.has('quilt.mod.json') || /fabricmc/.test(lcMain) || names.has('fabric.mod.json')) {
+      kind = (names.has('quilt.mod.json') || names.has('quilt-server-launch.properties') || /quiltmc/.test(lcMain)) ? 'quilt' : 'fabric';
+    } else if (names.has('meta-inf/neoforge.mods.toml') || prefixNeo || /neoforge|neoforged/.test(lcMain)) {
+      kind = 'neoforge';
+    } else if (names.has('meta-inf/mods.toml') || prefixForge || /forge|cpw\.mods|bootstraplauncher/.test(lcMain)) {
+      kind = 'forge';
+    } else if (prefixPaperclip || /paperclip|craftbukkit|spigot/.test(lcMain) || names.has('patch.properties') || names.has('org/bukkit/craftbukkit/main.class')) {
+      kind = 'paper';
+    } else if (names.has('version.json') || names.has('net/minecraft/server/main.class') || /net\.minecraft/.test(lcMain)) {
+      kind = 'vanilla';
+    } else if (serverMain) {
+      kind = 'server';
+    }
+    return { blocked: false, kind: kind, version: versionId, java: javaVer };
   }
   function rebuildSteps() {
     const cur = currentStep();
     const steps = [];
     if (state.needsDevice) steps.push('device');
     steps.push('type');
-    steps.push(state.type === 'custom' ? 'jar' : 'version');
+    steps.push(state.type === 'custom' ? 'jar' : state.type === 'url' ? 'url' : 'version');
     steps.push('perf', 'config', 'summary');
     state.steps = steps;
     if (cur) {
@@ -182,7 +368,8 @@
       { id: 'paper', icon: 'fa-bolt', name: 'Paper', desc: tr('mcw.type.paperDesc'), badge: tr('mcw.type.recommended') },
       { id: 'vanilla', icon: 'fa-cube', name: 'Vanilla', desc: tr('mcw.type.vanillaDesc'), badge: '' },
       { id: 'pumpkin', icon: 'fa-rocket', name: 'Pumpkin', desc: tr('mcw.type.pumpkinDesc'), badge: tr('mcw.type.new') },
-      { id: 'custom', icon: 'fa-file-arrow-up', name: tr('mcw.type.customName'), desc: tr('mcw.type.customDesc'), badge: '' }
+      { id: 'custom', icon: 'fa-file-arrow-up', name: tr('mcw.type.customName'), desc: tr('mcw.type.customDesc'), badge: '' },
+      { id: 'url', icon: 'fa-link', name: tr('mcw.type.urlName'), desc: tr('mcw.type.urlDesc'), badge: '' }
     ];
     opts.forEach(function (o) {
       const sel = state.type === o.id ? ' selected' : '';
@@ -222,17 +409,36 @@
 
   function renderJar() {
     const f = state.jarFile;
+    const blocked = !!(f && state.jarError);
     let html = '<h4 class="mcw-step-title">' + esc(tr('mcw.jar.title')) + '</h4>';
     html += '<div class="mcw-jar">';
-    html += '<label class="mcw-jar-drop' + (f ? ' has-file' : '') + '" for="mcw-jar-file">' +
+    html += '<label class="mcw-jar-drop' + (f ? (blocked ? ' is-blocked' : ' has-file') : '') + '" for="mcw-jar-file">' +
       '<i class="fa-solid fa-file-arrow-up mcw-jar-icon"></i>' +
       '<span class="mcw-jar-main">' + esc(f ? f.name : tr('mcw.jar.choose')) + '</span>' +
       '<span class="mcw-jar-sub">' + esc(f ? fmtBytes(f.size) : tr('mcw.jar.hint')) + '</span>' +
       '</label>';
     html += '<input id="mcw-jar-file" class="mcw-jar-input" type="file" accept=".jar,application/java-archive">';
+    if (state.jarChecking) {
+      html += '<div class="mcw-jar-detect is-loading"><i class="fa-solid fa-spinner fa-spin"></i><span>' +
+        esc(tr('mcw.jar.analyzing')) + '</span></div>';
+    } else if (f && state.jarInfo) {
+      html += '<div class="mcw-jar-detect is-ok"><i class="fa-solid fa-circle-check"></i><span>' +
+        esc(tr('mcw.jar.detected', { label: jarInfoParts(state.jarInfo).join(' · ') })) + '</span></div>';
+    }
     html += '</div>';
     html += '<div class="mcw-note">' + esc(tr('mcw.jar.note')) + '</div>';
     if (state.jarError) html += '<div class="mcw-error-line">' + esc(state.jarError) + '</div>';
+    return html;
+  }
+
+  function renderUrl() {
+    let html = '<h4 class="mcw-step-title">' + esc(tr('mcw.url.title')) + '</h4>';
+    html += '<div class="mcw-url">' +
+      '<label for="mcw-url-input">' + esc(tr('mcw.url.label')) + '</label>' +
+      '<input id="mcw-url-input" class="mcw-input" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="' + esc(tr('mcw.url.placeholder')) + '" value="' + esc(state.url) + '">' +
+      '</div>';
+    html += '<div class="mcw-note">' + esc(tr('mcw.url.note')) + '</div>';
+    if (state.urlError) html += '<div class="mcw-error-line">' + esc(state.urlError) + '</div>';
     return html;
   }
 
@@ -307,19 +513,32 @@
     const java = vInfo && vInfo.java ? Number(vInfo.java) : null;
     const f = state.form;
     const optimized = f.perf !== 'default';
+    const jarInfo = state.type === 'custom' ? state.jarInfo : null;
+    const urlInfo = state.type === 'url' ? parseDownloadUrl(state.url) : null;
     let perfText = optimized ? tr('mcw.summary.optimizedValue') : tr('mcw.summary.defaultValue');
     if (state.type === 'pumpkin') perfText += ' · ' + tr('mcw.summary.nativeRust');
     else if (java) perfText += ' · ' + tr('mcw.version.java', { v: java });
+    else if (jarInfo && jarInfo.java) perfText += ' · ' + tr('mcw.version.java', { v: jarInfo.java });
+    else if (state.type === 'url') perfText += ' · ' + tr('mcw.version.java', { v: 21 });
     const wl = parsePlayerNames(f.whitelistPlayers).names;
     const ops = parsePlayerNames(f.ops).names;
-    const typeText = state.type === 'custom'
-      ? tr('mcw.type.customName') + (state.jarFile ? ' · ' + state.jarFile.name : '')
-      : typeLabel(state.type) + ' ' + state.version;
+    let typeText;
+    if (state.type === 'custom') {
+      const parts = [tr('mcw.type.customName')];
+      if (state.jarFile) parts.push(state.jarFile.name);
+      if (state.jarInfo) parts.push(jarInfoParts(state.jarInfo).join(' · '));
+      typeText = parts.join(' · ');
+    } else if (state.type === 'url') {
+      typeText = tr('mcw.type.urlName') + (urlInfo && !urlInfo.error && urlInfo.fileName ? ' · ' + urlInfo.fileName : '');
+    } else {
+      typeText = typeLabel(state.type) + ' ' + state.version;
+    }
     const rows = [
       [tr('mcw.summary.name'), f.name],
       [tr('mcw.summary.device'), device ? (device.name || device.id) : state.deviceId],
       [tr('mcw.summary.type'), typeText]
     ];
+    if (state.type === 'url' && urlInfo && !urlInfo.error) rows.push([tr('mcw.summary.url'), urlInfo.host]);
     if (state.type !== 'pumpkin') rows.push([tr('mcw.summary.memory'), fmtMemory(f.memoryMb)]);
     rows.push(
       [tr('mcw.summary.port'), String(f.port)],
@@ -335,7 +554,8 @@
       html += '<div class="mcw-summary-row"><span>' + esc(r[0]) + '</span><strong>' + esc(r[1]) + '</strong></div>';
     });
     html += '</div>';
-    html += '<div class="mcw-note">' + esc(tr(state.type === 'custom' ? 'mcw.summary.noteCustom' : 'mcw.summary.note')) + '</div>';
+    const noteKey = state.type === 'custom' ? 'mcw.summary.noteCustom' : state.type === 'url' ? 'mcw.summary.noteUrl' : 'mcw.summary.note';
+    html += '<div class="mcw-note">' + esc(tr(noteKey)) + '</div>';
     if (state.error) html += '<div class="mcw-error-line">' + esc(state.error) + '</div>';
     return html;
   }
@@ -591,6 +811,7 @@
     const srv = state.created && state.created.server ? state.created.server : {};
     const meta = [];
     if (srv.type === 'custom') meta.push(tr('mcw.type.customName') + (srv.jarName ? ' · ' + srv.jarName : ''));
+    else if (srv.type === 'url') meta.push(tr('mcw.type.urlName') + (srv.jarName ? ' · ' + srv.jarName : ''));
     else if (srv.type) meta.push(typeLabel(srv.type) + ' ' + (srv.version || ''));
     if (srv.memoryMb && srv.type !== 'pumpkin') meta.push(fmtMemory(srv.memoryMb));
     if (srv.port) meta.push(tr('mcw.summary.port') + ' ' + srv.port);
@@ -662,7 +883,8 @@
     if (step === 'device') return !!state.deviceId;
     if (step === 'type') return !!state.type;
     if (step === 'version') return !!state.version;
-    if (step === 'jar') return !!state.jarFile && !state.jarError;
+    if (step === 'jar') return !!state.jarFile && !state.jarError && !state.jarChecking && !!state.jarInfo;
+    if (step === 'url') return !parseDownloadUrl(state.url).error;
     if (step === 'perf') return !!state.form.perf;
     if (step === 'config') return validateConfig(false);
     if (step === 'summary') return true;
@@ -707,6 +929,7 @@
       else if (step === 'type') content = renderTypes();
       else if (step === 'version') content = renderVersions();
       else if (step === 'jar') content = renderJar();
+      else if (step === 'url') content = renderUrl();
       else if (step === 'perf') content = renderPerf();
       else if (step === 'config') content = renderConfig();
       else if (step === 'summary') content = renderSummary();
@@ -782,6 +1005,11 @@
             state.versionsError = '';
             state.jarFile = null;
             state.jarError = '';
+            state.jarInfo = null;
+            state.jarChecking = false;
+            state.jarInspectSeq++;
+            state.url = '';
+            state.urlError = '';
             rebuildSteps();
           }
           render();
@@ -791,6 +1019,31 @@
       if (jarInput) jarInput.addEventListener('change', function () {
         selectJarFile(jarInput.files && jarInput.files[0] ? jarInput.files[0] : null);
       });
+      const urlInput = byId('mcw-url-input');
+      if (urlInput) {
+        const urlHandler = function () {
+          state.url = urlInput.value;
+          const parsed = parseDownloadUrl(state.url);
+          let err = '';
+          if (String(state.url || '').trim() && parsed.error) err = tr(parsed.error);
+          state.urlError = err;
+          let errLine = body.querySelector('.mcw-error-line');
+          if (err) {
+            if (!errLine) {
+              errLine = document.createElement('div');
+              errLine.className = 'mcw-error-line';
+              body.appendChild(errLine);
+            }
+            errLine.textContent = err;
+          } else if (errLine) {
+            errLine.remove();
+          }
+          const nextBtn = document.querySelector('#mcw-foot [data-action="next"]');
+          if (nextBtn) nextBtn.disabled = !canContinue();
+        };
+        urlInput.addEventListener('input', urlHandler);
+        urlInput.addEventListener('change', urlHandler);
+      }
       body.querySelectorAll('[data-version]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           state.version = btn.getAttribute('data-version');
@@ -876,34 +1129,59 @@
   }
 
   function onStepEnter() {
-    if (currentStep() === 'version' && state.type && state.type !== 'custom') loadVersions(state.type);
+    if (currentStep() === 'version' && state.type && state.type !== 'custom' && state.type !== 'url') loadVersions(state.type);
   }
 
   function selectJarFile(file) {
+    const seq = ++state.jarInspectSeq;
     state.jarError = '';
+    state.jarInfo = null;
+    state.jarChecking = false;
+    let candidate = null;
     if (!file) {
-      state.jarFile = null;
+      candidate = null;
     } else if (!/\.jar$/i.test(file.name || '')) {
-      state.jarFile = null;
       state.jarError = tr('mcw.jar.badType');
     } else if (!file.size) {
-      state.jarFile = null;
       state.jarError = tr('mcw.jar.empty');
     } else if (file.size > JAR_MAX_BYTES) {
-      state.jarFile = null;
       state.jarError = tr('mcw.jar.tooBig');
     } else {
-      state.jarFile = file;
+      candidate = file;
     }
+    state.jarFile = candidate;
+    if (!candidate) {
+      if (currentStep() === 'jar') render();
+      return;
+    }
+    state.jarChecking = true;
     if (currentStep() === 'jar') render();
+    inspectJarFile(candidate).then(function (info) {
+      if (seq !== state.jarInspectSeq) return;
+      state.jarChecking = false;
+      if (info && info.blocked) {
+        state.jarInfo = null;
+        state.jarError = tr(info.errorKey || 'mcw.jar.badZip');
+      } else {
+        state.jarInfo = info || { blocked: false, kind: 'unknown', version: '', java: null };
+        state.jarError = '';
+      }
+      if (currentStep() === 'jar') render();
+    }).catch(function () {
+      if (seq !== state.jarInspectSeq) return;
+      state.jarChecking = false;
+      state.jarInfo = null;
+      state.jarError = tr('mcw.jar.badZip');
+      if (currentStep() === 'jar') render();
+    });
   }
 
   function buildCreatePayload() {
-    return {
+    const payload = {
       agentId: state.deviceId,
       name: state.form.name,
       type: state.type,
-      version: state.type === 'custom' ? 'custom' : state.version,
+      version: state.type === 'custom' ? 'custom' : state.type === 'url' ? 'url' : state.version,
       memoryMb: Number(state.form.memoryMb),
       port: Number(state.form.port),
       maxPlayers: Number(state.form.maxPlayers),
@@ -917,6 +1195,9 @@
       optimize: state.form.perf === 'optimized',
       perf: state.form.perf
     };
+    if (state.type === 'url') payload.url = state.url.trim();
+    if (state.type === 'custom' && state.jarInfo && state.jarInfo.java) payload.javaVersion = state.jarInfo.java;
+    return payload;
   }
 
   function postCreate(payload) {
@@ -938,7 +1219,7 @@
     state.created = data;
     inst.server = data.server || {
       name: state.form.name, type: inst.type, version: inst.version,
-      memoryMb: inst.memoryMb, port: inst.port, jarName: state.jarFile ? state.jarFile.name : ''
+      memoryMb: inst.memoryMb, port: inst.port, jarName: state.jarFile ? state.jarFile.name : (inst.type === 'url' ? inst.label : '')
     };
     if (inst.type === 'custom') {
       inst.stage = 'start';
@@ -1045,20 +1326,30 @@
     if (state.creating || state.install) return;
     if (!validateConfig(true)) { render(); return; }
     const isCustom = state.type === 'custom';
-    if (isCustom && (!state.jarFile || state.jarError)) {
-      state.error = state.jarError || tr('mcw.jar.missing');
-      render();
-      return;
+    const isUrl = state.type === 'url';
+    if (isCustom) {
+      if (state.jarChecking) { state.error = tr('mcw.jar.analyzing'); render(); return; }
+      if (!state.jarFile || state.jarError || !state.jarInfo) {
+        state.error = state.jarError || tr('mcw.jar.missing');
+        render();
+        return;
+      }
+    }
+    let urlInfo = null;
+    if (isUrl) {
+      urlInfo = parseDownloadUrl(state.url);
+      if (urlInfo.error) { state.error = tr(urlInfo.error); render(); return; }
     }
     const runId = state.runId;
     const vInfo = state.versions && Array.isArray(state.versions.versions)
       ? state.versions.versions.find(function (v) { return v.id === state.version; }) : null;
+    const customJava = isCustom && state.jarInfo && state.jarInfo.java ? Number(state.jarInfo.java) : 21;
     const inst = {
       server: null,
       type: state.type,
-      version: isCustom ? 'custom' : state.version,
-      label: isCustom ? state.jarFile.name : typeLabel(state.type) + ' ' + state.version,
-      java: isCustom ? 21 : (vInfo && vInfo.java ? Number(vInfo.java) : null),
+      version: isCustom ? 'custom' : isUrl ? 'url' : state.version,
+      label: isCustom ? state.jarFile.name : isUrl ? (urlInfo.fileName || 'server.jar') : typeLabel(state.type) + ' ' + state.version,
+      java: isCustom ? customJava : isUrl ? 21 : (vInfo && vInfo.java ? Number(vInfo.java) : null),
       memoryMb: Number(state.form.memoryMb),
       port: Number(state.form.port),
       stage: isCustom ? 'upload' : 'prep',
@@ -1134,6 +1425,11 @@
     state.versionsError = '';
     state.jarFile = null;
     state.jarError = '';
+    state.jarInfo = null;
+    state.jarChecking = false;
+    state.jarInspectSeq++;
+    state.url = '';
+    state.urlError = '';
     state.creating = false;
     state.error = '';
     state.created = null;
@@ -1159,7 +1455,7 @@
           if (!state.memoryTouched) state.form.memoryMb = state.suggestedMb;
           if (!state.portTouched) state.form.port = suggestPort(state.deviceId);
           state.needsDevice = false;
-          state.steps = ['type', state.type === 'custom' ? 'jar' : 'version', 'perf', 'config', 'summary'];
+          state.steps = ['type', state.type === 'custom' ? 'jar' : state.type === 'url' ? 'url' : 'version', 'perf', 'config', 'summary'];
           state.stepIndex = 0;
         }
         render();
@@ -1203,6 +1499,8 @@
       cancelCustomUpload(inst.uploadId);
     }
     stopInstallTimer();
+    state.jarInspectSeq++;
+    state.jarChecking = false;
     state.runId = (state.runId || 0) + 1;
     state.open = false;
     state.creating = false;
