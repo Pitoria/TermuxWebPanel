@@ -1061,6 +1061,19 @@ const tcpServer = net.createServer((socket) => {
           if (activeAgents.has(agentId)) {
             const agent = activeAgents.get(agentId);
             agent.stats = msg.stats;
+            if (disconnectedAgents.delete(agentId)) {
+              notifyDiscord(`🟢 **${getAgentDisplayName(agentId)}** volvió a conectarse.`);
+            }
+            const bat = msg.stats && typeof msg.stats.battery === 'number' ? msg.stats.battery : null;
+            const charging = msg.stats && (msg.stats.charging === true || String(msg.stats.battery_status || '').toUpperCase() === 'CHARGING');
+            if (bat !== null) {
+              if (bat < 20 && !charging && !lowBatteryAlerted.has(agentId)) {
+                lowBatteryAlerted.add(agentId);
+                notifyDiscord(`🪫 **${getAgentDisplayName(agentId)}** tiene batería baja (${bat}%).`);
+              } else if (bat >= 25 || charging) {
+                lowBatteryAlerted.delete(agentId);
+              }
+            }
             // Broadcast metrics update to UI
             broadcastToUI({ type: 'stats', agentId, stats: msg.stats });
           }
@@ -1110,6 +1123,8 @@ const tcpServer = net.createServer((socket) => {
     if (agentId && activeAgents.has(agentId) && activeAgents.get(agentId).socket === socket) {
       activeAgents.delete(agentId);
       console.log(`Agent ${agentId} disconnected.`);
+      disconnectedAgents.add(agentId);
+      notifyDiscord(`🔴 **${getAgentDisplayName(agentId)}** se desconectó.`);
       broadcastToUI({ type: 'status', agentId, online: false });
     } else {
       console.log(`Unauthenticated TCP connection closed from ${remoteAddr}`);
@@ -1117,6 +1132,35 @@ const tcpServer = net.createServer((socket) => {
   });
 });
 
+
+// --- Discord Webhook Alerts ---
+const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL || 'https://discord.com/api/webhooks/1588574892926963754/zcItgpgbLea9kLgodXY5Ok7-ZOSCTdzv_7WdxV_jhsCYqwoMAh6peTVV1iB6dvTfi0yB';
+const disconnectedAgents = new Set();
+const lowBatteryAlerted = new Set();
+
+function getAgentDisplayName(agentId) {
+  try {
+    const cfg = typeof loadConfig === 'function' ? loadConfig() : null;
+    const srv = cfg && Array.isArray(cfg.servers) ? cfg.servers.find(s => s.id === agentId) : null;
+    return (srv && srv.name) || agentId;
+  } catch {
+    return agentId;
+  }
+}
+
+async function notifyDiscord(content) {
+  if (!DISCORD_WEBHOOK_URL) return;
+  try {
+    await fetch(DISCORD_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content })
+    });
+  } catch (err) {
+    console.error('Discord webhook error:', err.message);
+  }
+}
+// ------------------------------
 
 // --- Game Servers Integration ---
 const createGameServersApi = require('./game_servers_api');
