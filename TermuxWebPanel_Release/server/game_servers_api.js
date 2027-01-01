@@ -1606,6 +1606,7 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
   });
 
   // AUTO-RESTART SCHEDULE
+  const lastAutoRestartByServer = new Map();
   router.put('/:id/auto-restart', requireAdmin, (req, res) => {
     const servers = getGameServersConfig();
     const srv = servers.find(s => s.id === req.params.id);
@@ -1616,16 +1617,16 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       return res.status(400).json({ success: false, error: 'Formato de hora inválido (HH:MM)' });
     }
     srv.autoRestart = { enabled, time };
+    lastAutoRestartByServer.delete(srv.id);
     saveGameServersConfig(servers);
     res.json({ success: true, autoRestart: srv.autoRestart });
   });
 
-  const lastAutoRestartByServer = new Map();
   setInterval(async () => {
     try {
       const now = new Date();
       const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-      const today = now.toISOString().slice(0, 10);
+      const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
       const servers = getGameServersConfig();
       for (const srv of servers) {
         if (!srv.autoRestart || !srv.autoRestart.enabled || srv.autoRestart.time !== hhmm) continue;

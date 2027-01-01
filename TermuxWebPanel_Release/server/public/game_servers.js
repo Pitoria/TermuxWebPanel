@@ -739,7 +739,19 @@ window.saveGameServerConfig = async function(e) {
   const section = document.getElementById('gs-settings-section');
   const form = document.getElementById('gs-settings-form');
   const settingsVisible = !!(section && section.style.display !== 'none' && form && form.style.display !== 'none' && existing);
+  const arEn = document.getElementById('edit-mc-autorestart-enabled');
+  const arTm = document.getElementById('edit-mc-autorestart-time');
   let savedSettings = null;
+  let savedAutoRestart = null;
+
+  if (existing && arEn && arTm) {
+    const arTime = arTm.value || '05:00';
+    if (!/^\d{2}:\d{2}$/.test(arTime)) {
+      gsShowSettingsError('Formato de hora inválido (HH:MM)');
+      return;
+    }
+    savedAutoRestart = { enabled: !!arEn.checked, time: arTime };
+  }
 
   if (settingsVisible) {
     gsShowSettingsError('');
@@ -760,18 +772,6 @@ window.saveGameServerConfig = async function(e) {
       perf
     };
     try {
-      const arEn = document.getElementById('edit-mc-autorestart-enabled');
-      const arTm = document.getElementById('edit-mc-autorestart-time');
-      if (id && arEn && arTm) {
-        await fetch(`/api/game-servers/${encodeURIComponent(id)}/auto-restart`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
-          },
-          body: JSON.stringify({ enabled: arEn.checked, time: arTm.value || '05:00' })
-        });
-      }
       const r = await fetch(`/api/game-servers/${encodeURIComponent(id)}/settings`, {
         method: 'PUT',
         headers: {
@@ -795,6 +795,9 @@ window.saveGameServerConfig = async function(e) {
 
   if (idx >= 0) {
     servers[idx] = { ...servers[idx], ...newObj };
+    if (savedAutoRestart) {
+      servers[idx].autoRestart = savedAutoRestart;
+    }
     if (savedSettings) {
       servers[idx].type = savedSettings.type || servers[idx].type;
       servers[idx].motd = savedSettings.motd;
@@ -820,6 +823,23 @@ window.saveGameServerConfig = async function(e) {
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       throw new Error(data.error || ('HTTP ' + res.status));
+    }
+    if (existing && savedAutoRestart) {
+      existing.autoRestart = savedAutoRestart;
+    }
+    if (existing && savedAutoRestart) {
+      const arRes = await fetch(`/api/game-servers/${encodeURIComponent(id)}/auto-restart`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        },
+        body: JSON.stringify(savedAutoRestart)
+      });
+      if (!arRes.ok) {
+        const arData = await arRes.json().catch(() => ({}));
+        throw new Error(arData.error || ('HTTP ' + arRes.status));
+      }
     }
     closeGameServerModal();
     if (savedSettings && existing && existing.online) {
