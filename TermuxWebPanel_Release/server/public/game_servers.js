@@ -570,6 +570,12 @@ function fillGameServerModal(serverId) {
   gsSettingsSeq++;
   const seq = gsSettingsSeq;
   if (unavail) { unavail.style.display = 'none'; unavail.textContent = ''; }
+  if (existing) {
+    const arEn = document.getElementById('edit-mc-autorestart-enabled');
+    const arTm = document.getElementById('edit-mc-autorestart-time');
+    if (arEn) arEn.checked = !!(existing.autoRestart && existing.autoRestart.enabled);
+    if (arTm) arTm.value = (existing.autoRestart && existing.autoRestart.time) || '05:00';
+  }
 
   if (!existing) {
     gsSetVal('edit-server-id', '');
@@ -579,6 +585,10 @@ function fillGameServerModal(serverId) {
     gsSetVal('edit-server-start', './start.sh');
     gsSetVal('edit-server-stop', 'stop');
     gsSetVal('edit-server-agent', '');
+    const arEn = document.getElementById('edit-mc-autorestart-enabled');
+    const arTm = document.getElementById('edit-mc-autorestart-time');
+    if (arEn) arEn.checked = false;
+    if (arTm) arTm.value = '05:00';
     if (section) section.style.display = 'none';
     if (loading) loading.style.display = 'none';
     if (form) form.style.display = 'none';
@@ -750,6 +760,18 @@ window.saveGameServerConfig = async function(e) {
       perf
     };
     try {
+      const arEn = document.getElementById('edit-mc-autorestart-enabled');
+      const arTm = document.getElementById('edit-mc-autorestart-time');
+      if (id && arEn && arTm) {
+        await fetch(`/api/game-servers/${encodeURIComponent(id)}/auto-restart`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+          },
+          body: JSON.stringify({ enabled: arEn.checked, time: arTm.value || '05:00' })
+        });
+      }
       const r = await fetch(`/api/game-servers/${encodeURIComponent(id)}/settings`, {
         method: 'PUT',
         headers: {

@@ -398,6 +398,17 @@
               <div class="gs-settings-title"><i class="fa-solid fa-sliders"></i> <span data-i18n="gs.settingsTitle">Ajustes del servidor</span></div>
               <span class="gs-settings-badge" data-i18n="gs.settingsRestartHint">Se aplica al reiniciar</span>
             </div>
+            <div class="gs-row" style="margin-bottom:12px; align-items:center;">
+              <div class="gs-field" style="flex:1;">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                  <input type="checkbox" id="edit-mc-autorestart-enabled" />
+                  <span>Reinicio automático diario</span>
+                </label>
+              </div>
+              <div class="gs-field" style="width:130px;">
+                <input type="time" id="edit-mc-autorestart-time" class="gs-text-input" value="05:00" />
+              </div>
+            </div>
             <div id="gs-settings-loading" class="gs-settings-msg" data-i18n="gs.settingsLoading">Cargando ajustes...</div>
             <div id="gs-settings-form" class="gs-settings-body" style="display:none;">
               <div class="gs-field">
