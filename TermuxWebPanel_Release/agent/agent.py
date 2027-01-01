@@ -1024,27 +1024,25 @@ class TermuxAgent:
         return 0.0
 
     def get_top_processes(self, limit=8):
+        procs = []
         try:
-            out = subprocess.check_output(
-                ['ps', '-eo', 'pid,comm,%cpu,rss', '--sort=-rss'],
-                stderr=subprocess.DEVNULL,
-                timeout=2
-            ).decode('utf-8', errors='ignore')
-            procs = []
-            for line in out.splitlines()[1:]:
-                parts = line.split(None, 3)
-                if len(parts) < 4:
+            page_kb = os.sysconf('SC_PAGE_SIZE') / 1024.0 if hasattr(os, 'sysconf') else 4.0
+            for entry in os.listdir('/proc'):
+                if not entry.isdigit():
                     continue
-                pid, comm, cpu_s, rss_s = parts
                 try:
-                    cpu = round(float(cpu_s), 1)
-                    ram_mb = round(int(rss_s) / 1024.0, 1)
-                except ValueError:
+                    with open(f'/proc/{entry}/comm', 'r', errors='ignore') as f:
+                        name = f.read().strip()
+                    with open(f'/proc/{entry}/statm', 'r', errors='ignore') as f:
+                        parts = f.read().split()
+                    rss_pages = int(parts[1]) if len(parts) > 1 else 0
+                    ram_mb = round((rss_pages * page_kb) / 1024.0, 1)
+                    if name and ram_mb > 0:
+                        procs.append({'pid': entry, 'name': name, 'cpu': 0.0, 'ram_mb': ram_mb})
+                except Exception:
                     continue
-                procs.append({'pid': pid, 'name': comm, 'cpu': cpu, 'ram_mb': ram_mb})
-                if len(procs) >= limit:
-                    break
-            return procs
+            procs.sort(key=lambda x: x['ram_mb'], reverse=True)
+            return procs[:limit]
         except Exception:
             return []
 
