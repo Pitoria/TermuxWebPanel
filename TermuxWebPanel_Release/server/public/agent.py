@@ -1042,7 +1042,7 @@ class TermuxAgent:
                                 sub_arg = os.path.basename(sub[1]) if len(sub) > 1 and not sub[1].startswith('-') else ''
                                 return (f"{sub_cmd} {sub_arg}".strip() if sub_arg else sub_cmd)[:40]
                     for arg in args[1:]:
-                        if arg and not arg.startswith('-'):
+                        if arg and not arg.startswith('-') and os.path.basename(arg) != base:
                             return f"{base} {os.path.basename(arg)}"[:40]
                 elif base == 'java' and len(args) > 1:
                     if '-jar' in args:
