@@ -1312,6 +1312,20 @@ function closeAppearanceModal() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeAppearanceModal();
   });
+  const togglePassBtn = document.getElementById('toggle-password');
+  const passInput = document.getElementById('password');
+  if (togglePassBtn && passInput) {
+    togglePassBtn.addEventListener('click', () => {
+      const show = passInput.type === 'password';
+      passInput.type = show ? 'text' : 'password';
+      const icon = togglePassBtn.querySelector('i');
+      if (icon) {
+        icon.classList.toggle('fa-eye', !show);
+        icon.classList.toggle('fa-eye-slash', show);
+      }
+      togglePassBtn.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    });
+  }
 })();
 
 // ==========================================
@@ -3733,4 +3747,18 @@ btnSaveQb?.addEventListener('click', async () => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', closeSettings);
   });
+  const togglePassBtn = document.getElementById('toggle-password');
+  const passInput = document.getElementById('password');
+  if (togglePassBtn && passInput) {
+    togglePassBtn.addEventListener('click', () => {
+      const show = passInput.type === 'password';
+      passInput.type = show ? 'text' : 'password';
+      const icon = togglePassBtn.querySelector('i');
+      if (icon) {
+        icon.classList.toggle('fa-eye', !show);
+        icon.classList.toggle('fa-eye-slash', show);
+      }
+      togglePassBtn.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    });
+  }
 })();

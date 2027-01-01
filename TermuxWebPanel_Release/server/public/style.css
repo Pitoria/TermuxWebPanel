@@ -2157,3 +2157,33 @@ html[data-theme="light"] .btn-primary { box-shadow: 0 6px 16px rgba(8, 145, 178,
   .mcw-types { grid-template-columns: 1fr; }
   .mcw-versions { grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); max-height: 200px; }
 }
+
+.password-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-wrapper input {
+  width: 100%;
+  padding-right: 42px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 10px;
+  background: none;
+  border: none;
+  color: var(--text-muted, #94a3b8);
+  cursor: pointer;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  transition: color 0.2s ease;
+}
+
+.password-toggle:hover {
+  color: var(--text-primary, #f8fafc);
+}

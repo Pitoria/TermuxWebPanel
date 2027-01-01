@@ -60,7 +60,12 @@
         </div>
         <div class="input-group">
           <label for="password"><i class="fa-solid fa-lock"></i> <span data-i18n="common.password">Contraseña</span></label>
-          <input type="password" id="password" placeholder="Ingresa tu contraseña..." data-i18n-placeholder="login.passPlaceholder" required>
+          <div class="password-wrapper">
+            <input type="password" id="password" placeholder="Ingresa tu contraseña..." data-i18n-placeholder="login.passPlaceholder" required>
+            <button type="button" id="toggle-password" class="password-toggle" aria-label="Mostrar contraseña">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
         </div>
         <button type="submit" class="btn-primary"><span data-i18n="login.submit">Ingresar</span> <i class="fa-solid fa-arrow-right"></i></button>
       </form>
