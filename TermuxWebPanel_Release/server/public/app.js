@@ -1312,48 +1312,6 @@ function closeAppearanceModal() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeAppearanceModal();
   });
-let topProcSortBy = 'ram';
-let lastTopProcs = [];
-let lastRamTotalMb = 0;
-
-function renderTopProcesses(procs, ramTotalMb) {
-  if (Array.isArray(procs)) lastTopProcs = procs;
-  if (typeof ramTotalMb === 'number' && ramTotalMb > 0) lastRamTotalMb = ramTotalMb;
-  const el = document.getElementById('top-processes-list');
-  if (!el) return;
-  if (!lastTopProcs.length) {
-    el.innerHTML = '<div class="top-proc-empty">Esperando datos del agente...</div>';
-    return;
-  }
-  const sorted = [...lastTopProcs].sort((a, b) =>
-    topProcSortBy === 'cpu' ? (b.cpu - a.cpu) : (b.ram_mb - a.ram_mb)
-  );
-  el.innerHTML = sorted.map(p => {
-    const cpuPct = Math.min(100, Math.max(0, Number(p.cpu) || 0));
-    const ramPct = lastRamTotalMb > 0 ? Math.min(100, Math.round((p.ram_mb / lastRamTotalMb) * 100)) : 0;
-    const safeName = String(p.name || '').replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
-    return `<div class="top-proc-row">
-      <div class="top-proc-name" title="${safeName}">${safeName} <span class="top-proc-pid">#${p.pid}</span></div>
-      <div class="top-proc-metric">
-        <span class="top-proc-val">CPU ${cpuPct.toFixed(1)}%</span>
-        <div class="top-proc-bar cpu"><span style="width:${cpuPct}%"></span></div>
-      </div>
-      <div class="top-proc-metric">
-        <span class="top-proc-val">RAM ${p.ram_mb} MB${lastRamTotalMb > 0 ? ` (${ramPct}%)` : ''}</span>
-        <div class="top-proc-bar ram"><span style="width:${ramPct}%"></span></div>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-document.querySelectorAll('.top-proc-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    topProcSortBy = btn.dataset.sort === 'cpu' ? 'cpu' : 'ram';
-    document.querySelectorAll('.top-proc-btn').forEach(b => b.classList.toggle('active', b === btn));
-    renderTopProcesses();
-  });
-});
-
 })();
 
 // ==========================================
@@ -2170,11 +2128,76 @@ function updateServerOnlineStatus(agentId, online) {
 }
 
 // Live Resource Metrics Parsing
+let topProcSortBy = 'ram';
+let lastTopProcs = [];
+let lastRamTotalMb = 0;
+let lastTopProcsSupported = null;
+
+function formatProcRam(ramMb) {
+  const mb = Number(ramMb) || 0;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
+}
+
+function renderTopProcesses(procs, ramTotalBytes) {
+  if (Array.isArray(procs)) {
+    lastTopProcs = procs;
+    lastTopProcsSupported = true;
+  } else if (procs === null) {
+    lastTopProcs = [];
+    lastTopProcsSupported = null;
+  } else if (procs === undefined && arguments.length > 0) {
+    lastTopProcs = [];
+    lastTopProcsSupported = false;
+  }
+  if (typeof ramTotalBytes === 'number' && ramTotalBytes > 0) {
+    lastRamTotalMb = ramTotalBytes / (1024 * 1024);
+  }
+  const el = document.getElementById('top-processes-list');
+  if (!el) return;
+  if (!lastTopProcs.length) {
+    const msg = lastTopProcsSupported === false
+      ? 'Actualizá el agente a v1.1.3+ para ver los procesos en vivo.'
+      : 'Esperando datos del agente...';
+    el.innerHTML = `<div class="top-proc-empty">${msg}</div>`;
+    return;
+  }
+  const sorted = [...lastTopProcs].sort((a, b) =>
+    topProcSortBy === 'cpu'
+      ? ((Number(b.cpu) || 0) - (Number(a.cpu) || 0) || (Number(b.ram_mb) || 0) - (Number(a.ram_mb) || 0))
+      : ((Number(b.ram_mb) || 0) - (Number(a.ram_mb) || 0))
+  ).slice(0, 8);
+  el.innerHTML = sorted.map(p => {
+    const cpuPct = Math.min(100, Math.max(0, Number(p.cpu) || 0));
+    const ramMb = Math.max(0, Number(p.ram_mb) || 0);
+    const ramPct = lastRamTotalMb > 0 ? Math.min(100, Math.round((ramMb / lastRamTotalMb) * 100)) : 0;
+    const safeName = String(p.name || '').replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+    return `<div class="top-proc-row">
+      <div class="top-proc-name" title="${safeName}">${safeName} <span class="top-proc-pid">#${p.pid}</span></div>
+      <div class="top-proc-metric">
+        <span class="top-proc-val">CPU ${cpuPct.toFixed(1)}%</span>
+        <div class="top-proc-bar cpu"><span style="width:${cpuPct}%"></span></div>
+      </div>
+      <div class="top-proc-metric">
+        <span class="top-proc-val">RAM ${formatProcRam(ramMb)}${lastRamTotalMb > 0 ? ` (${ramPct}%)` : ''}</span>
+        <div class="top-proc-bar ram"><span style="width:${ramPct}%"></span></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+document.querySelectorAll('.top-proc-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    topProcSortBy = btn.dataset.sort === 'cpu' ? 'cpu' : 'ram';
+    document.querySelectorAll('.top-proc-btn').forEach(b => b.classList.toggle('active', b === btn));
+    renderTopProcesses();
+  });
+});
+
 function updateServerStats(agentId, stats) {
   const srv = servers.find(s => s.id === agentId);
   if (srv) srv.stats = stats;
-  if (selectedServerId === agentId && typeof renderTopProcesses === 'function') {
-    renderTopProcesses(stats && stats.top_processes, stats && stats.ram_total);
+  if (selectedServerId === agentId) {
+    renderTopProcesses(stats ? stats.top_processes : null, stats ? stats.ram_total : 0);
   }
 
   if (selectedServerId === agentId) {
@@ -2249,7 +2272,7 @@ function clearStatsView() {
     chartInstance.data.datasets[1].data = chartRamData;
     chartInstance.update();
   }
-  if (typeof renderTopProcesses === 'function') renderTopProcesses([], 0);
+  if (typeof renderTopProcesses === 'function') renderTopProcesses(null, 0);
 }
 
 // TABS SWITCHING
@@ -2269,6 +2292,12 @@ tabButtons.forEach(btn => {
       loadDirectory(currentPath);
     } else if (tabName === 'metrics') {
       initChart();
+      const srv = servers.find(s => s.id === selectedServerId);
+      if (srv && srv.stats) {
+        updateServerStats(srv.id, srv.stats);
+      } else {
+        renderTopProcesses(null, 0);
+      }
     }
   });
 });
@@ -3779,46 +3808,4 @@ btnSaveQb?.addEventListener('click', async () => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', closeSettings);
   });
-let topProcSortBy = 'ram';
-let lastTopProcs = [];
-let lastRamTotalMb = 0;
-
-function renderTopProcesses(procs, ramTotalMb) {
-  if (Array.isArray(procs)) lastTopProcs = procs;
-  if (typeof ramTotalMb === 'number' && ramTotalMb > 0) lastRamTotalMb = ramTotalMb;
-  const el = document.getElementById('top-processes-list');
-  if (!el) return;
-  if (!lastTopProcs.length) {
-    el.innerHTML = '<div class="top-proc-empty">Esperando datos del agente...</div>';
-    return;
-  }
-  const sorted = [...lastTopProcs].sort((a, b) =>
-    topProcSortBy === 'cpu' ? (b.cpu - a.cpu) : (b.ram_mb - a.ram_mb)
-  );
-  el.innerHTML = sorted.map(p => {
-    const cpuPct = Math.min(100, Math.max(0, Number(p.cpu) || 0));
-    const ramPct = lastRamTotalMb > 0 ? Math.min(100, Math.round((p.ram_mb / lastRamTotalMb) * 100)) : 0;
-    const safeName = String(p.name || '').replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
-    return `<div class="top-proc-row">
-      <div class="top-proc-name" title="${safeName}">${safeName} <span class="top-proc-pid">#${p.pid}</span></div>
-      <div class="top-proc-metric">
-        <span class="top-proc-val">CPU ${cpuPct.toFixed(1)}%</span>
-        <div class="top-proc-bar cpu"><span style="width:${cpuPct}%"></span></div>
-      </div>
-      <div class="top-proc-metric">
-        <span class="top-proc-val">RAM ${p.ram_mb} MB${lastRamTotalMb > 0 ? ` (${ramPct}%)` : ''}</span>
-        <div class="top-proc-bar ram"><span style="width:${ramPct}%"></span></div>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-document.querySelectorAll('.top-proc-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    topProcSortBy = btn.dataset.sort === 'cpu' ? 'cpu' : 'ram';
-    document.querySelectorAll('.top-proc-btn').forEach(b => b.classList.toggle('active', b === btn));
-    renderTopProcesses();
-  });
-});
-
 })();

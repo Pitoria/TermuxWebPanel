@@ -47,7 +47,9 @@ class TermuxAgent:
         self.last_cpu_idle = 0
         self.last_cpu_total = 0
         
-        self.version = "1.1.2"
+        self.version = "1.1.3"
+        self._proc_cpu_prev = {}
+        self._proc_cpu_time = 0.0
         
         # Cache de Termux:API (bateria/temperatura). Si la app Termux:API no
         # esta instalada, termux-battery-status queda colgado y deja procesos
@@ -629,7 +631,8 @@ class TermuxAgent:
                     "temperature": self.get_temperature(batt),
                     "uptime": self.get_uptime(),
                     "ip": self.get_local_ip(),
-                    "version": self.version
+                    "version": self.version,
+                    "top_processes": self.get_top_processes()
                 }
                 
                 self.send_packet(1, json.dumps({
@@ -1021,6 +1024,101 @@ class TermuxAgent:
             pass
 
         return 0.0
+
+    def _format_proc_name(self, pid):
+        try:
+            with open(f'/proc/{pid}/cmdline', 'rb') as f:
+                raw = f.read(1024)
+            args = [a.decode('utf-8', errors='ignore').strip() for a in raw.split(b'\x00') if a]
+            if args:
+                base = os.path.basename(args[0]) or args[0]
+                if base in ('python', 'python3', 'node', 'bash', 'sh', 'zsh', 'ruby', 'perl') and len(args) > 1:
+                    if base in ('bash', 'sh', 'zsh') and '-c' in args[1:3]:
+                        c_idx = args.index('-c')
+                        if c_idx + 1 < len(args):
+                            sub = args[c_idx + 1].split()
+                            if sub:
+                                sub_cmd = os.path.basename(sub[0])
+                                sub_arg = os.path.basename(sub[1]) if len(sub) > 1 and not sub[1].startswith('-') else ''
+                                return (f"{sub_cmd} {sub_arg}".strip() if sub_arg else sub_cmd)[:40]
+                    for arg in args[1:]:
+                        if arg and not arg.startswith('-'):
+                            return f"{base} {os.path.basename(arg)}"[:40]
+                elif base == 'java' and len(args) > 1:
+                    if '-jar' in args:
+                        j_idx = args.index('-jar')
+                        if j_idx + 1 < len(args):
+                            return f"java {os.path.basename(args[j_idx + 1])}"[:40]
+                    return 'java'
+                return base[:40]
+        except Exception:
+            pass
+        try:
+            with open(f'/proc/{pid}/comm', 'r', errors='ignore') as f:
+                return f.read().strip()[:40]
+        except Exception:
+            return ''
+
+    def get_top_processes(self, limit=8):
+        if IS_WINDOWS or not os.path.isdir('/proc'):
+            return []
+        procs = []
+        try:
+            page_kb = os.sysconf('SC_PAGE_SIZE') / 1024.0 if hasattr(os, 'sysconf') else 4.0
+            clk_tck = float(os.sysconf('SC_CLK_TCK')) if hasattr(os, 'sysconf') else 100.0
+            ncpu = float(os.cpu_count() or 1)
+            now = time.monotonic()
+            dt = (now - self._proc_cpu_time) if self._proc_cpu_time > 0 else 0.0
+            prev = self._proc_cpu_prev
+            curr = {}
+
+            for entry in os.listdir('/proc'):
+                if not entry.isdigit():
+                    continue
+                try:
+                    with open(f'/proc/{entry}/stat', 'r', errors='ignore') as f:
+                        stat_raw = f.read()
+                    rparen = stat_raw.rfind(')')
+                    if rparen == -1:
+                        continue
+                    fields = stat_raw[rparen + 2:].split()
+                    if len(fields) < 22:
+                        continue
+                    utime = int(fields[11])
+                    stime = int(fields[12])
+                    rss_pages = int(fields[21])
+                    ticks = utime + stime
+                    curr[entry] = ticks
+
+                    ram_mb = round((rss_pages * page_kb) / 1024.0, 1)
+                    cpu = 0.0
+                    if dt > 0.2 and entry in prev:
+                        cpu_raw = ((ticks - prev[entry]) / (clk_tck * dt * ncpu)) * 100.0
+                        cpu = round(max(0.0, min(100.0, cpu_raw)), 1)
+
+                    if ram_mb <= 0 and cpu <= 0:
+                        continue
+                    name = self._format_proc_name(entry)
+                    if not name:
+                        continue
+                    procs.append({'pid': entry, 'name': name, 'cpu': cpu, 'ram_mb': ram_mb})
+                except Exception:
+                    continue
+
+            self._proc_cpu_prev = curr
+            self._proc_cpu_time = now
+
+            by_ram = sorted(procs, key=lambda x: x['ram_mb'], reverse=True)[:limit]
+            by_cpu = sorted(procs, key=lambda x: (x['cpu'], x['ram_mb']), reverse=True)[:limit]
+            seen = set()
+            merged = []
+            for p in by_ram + by_cpu:
+                if p['pid'] not in seen:
+                    seen.add(p['pid'])
+                    merged.append(p)
+            return merged
+        except Exception:
+            return []
 
     def get_local_ip(self):
         try:

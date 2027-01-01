@@ -2309,3 +2309,17 @@ html[data-theme="light"] .btn-primary { box-shadow: 0 6px 16px rgba(8, 145, 178,
   padding: 16px 0;
   text-align: center;
 }
+
+html[data-theme="light"] .top-proc-row {
+  background: rgba(15, 23, 42, 0.04);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+@media (max-width: 640px) {
+  .top-proc-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .top-proc-name {
+    grid-column: 1 / -1;
+  }
+}
