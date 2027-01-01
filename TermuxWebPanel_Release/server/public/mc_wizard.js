@@ -5,10 +5,13 @@
   'use strict';
 
   const MEMORY_OPTIONS = [512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192];
+  const JAR_MAX_BYTES = 100 * 1024 * 1024;
+  const JAR_CHUNK_BYTES = 1024 * 1024;
   const state = {
     open: false,
     stepIndex: 0,
     steps: [],
+    needsDevice: true,
     devices: [],
     devicesLoaded: false,
     servers: [],
@@ -20,6 +23,8 @@
     versionsType: '',
     versionsLoading: false,
     versionsError: '',
+    jarFile: null,
+    jarError: '',
     form: { name: '', memoryMb: 1024, port: 25565, maxPlayers: 20, difficulty: 'normal', gamemode: 'survival', motd: '', onlineMode: true, whitelist: false, whitelistPlayers: '', ops: '', perf: 'optimized' },
     suggestedMb: 1024,
     memoryTouched: false,
@@ -51,10 +56,30 @@
     if (n >= 1024) return (Math.round((n / 1024) * 10) / 10) + ' GB';
     return n + ' MB';
   }
+  function fmtBytes(n) {
+    const b = Number(n) || 0;
+    if (b >= 1024 * 1024) return (Math.round((b / (1024 * 1024)) * 10) / 10) + ' MB';
+    if (b >= 1024) return Math.round(b / 1024) + ' KB';
+    return b + ' B';
+  }
   function typeLabel(type) {
     if (type === 'paper') return 'Paper';
     if (type === 'pumpkin') return 'Pumpkin';
+    if (type === 'custom') return tr('mcw.type.customShort');
     return 'Vanilla';
+  }
+  function rebuildSteps() {
+    const cur = currentStep();
+    const steps = [];
+    if (state.needsDevice) steps.push('device');
+    steps.push('type');
+    steps.push(state.type === 'custom' ? 'jar' : 'version');
+    steps.push('perf', 'config', 'summary');
+    state.steps = steps;
+    if (cur) {
+      const idx = steps.indexOf(cur);
+      if (idx >= 0) state.stepIndex = idx;
+    }
   }
   function parsePlayerNames(raw) {
     const tokens = String(raw == null ? '' : raw).split(/[\s,;]+/);
@@ -156,7 +181,8 @@
     const opts = [
       { id: 'paper', icon: 'fa-bolt', name: 'Paper', desc: tr('mcw.type.paperDesc'), badge: tr('mcw.type.recommended') },
       { id: 'vanilla', icon: 'fa-cube', name: 'Vanilla', desc: tr('mcw.type.vanillaDesc'), badge: '' },
-      { id: 'pumpkin', icon: 'fa-rocket', name: 'Pumpkin', desc: tr('mcw.type.pumpkinDesc'), badge: tr('mcw.type.new') }
+      { id: 'pumpkin', icon: 'fa-rocket', name: 'Pumpkin', desc: tr('mcw.type.pumpkinDesc'), badge: tr('mcw.type.new') },
+      { id: 'custom', icon: 'fa-file-arrow-up', name: tr('mcw.type.customName'), desc: tr('mcw.type.customDesc'), badge: '' }
     ];
     opts.forEach(function (o) {
       const sel = state.type === o.id ? ' selected' : '';
@@ -191,6 +217,22 @@
       html += '<button type="button" class="mcw-chip' + sel + '" data-version="' + esc(v.id) + '" title="' + esc(v.id) + '"><span>' + esc(main) + '</span>' + sub + '</button>';
     });
     html += '</div>';
+    return html;
+  }
+
+  function renderJar() {
+    const f = state.jarFile;
+    let html = '<h4 class="mcw-step-title">' + esc(tr('mcw.jar.title')) + '</h4>';
+    html += '<div class="mcw-jar">';
+    html += '<label class="mcw-jar-drop' + (f ? ' has-file' : '') + '" for="mcw-jar-file">' +
+      '<i class="fa-solid fa-file-arrow-up mcw-jar-icon"></i>' +
+      '<span class="mcw-jar-main">' + esc(f ? f.name : tr('mcw.jar.choose')) + '</span>' +
+      '<span class="mcw-jar-sub">' + esc(f ? fmtBytes(f.size) : tr('mcw.jar.hint')) + '</span>' +
+      '</label>';
+    html += '<input id="mcw-jar-file" class="mcw-jar-input" type="file" accept=".jar,application/java-archive">';
+    html += '</div>';
+    html += '<div class="mcw-note">' + esc(tr('mcw.jar.note')) + '</div>';
+    if (state.jarError) html += '<div class="mcw-error-line">' + esc(state.jarError) + '</div>';
     return html;
   }
 
@@ -270,10 +312,13 @@
     else if (java) perfText += ' · ' + tr('mcw.version.java', { v: java });
     const wl = parsePlayerNames(f.whitelistPlayers).names;
     const ops = parsePlayerNames(f.ops).names;
+    const typeText = state.type === 'custom'
+      ? tr('mcw.type.customName') + (state.jarFile ? ' · ' + state.jarFile.name : '')
+      : typeLabel(state.type) + ' ' + state.version;
     const rows = [
       [tr('mcw.summary.name'), f.name],
       [tr('mcw.summary.device'), device ? (device.name || device.id) : state.deviceId],
-      [tr('mcw.summary.type'), typeLabel(state.type) + ' ' + state.version]
+      [tr('mcw.summary.type'), typeText]
     ];
     if (state.type !== 'pumpkin') rows.push([tr('mcw.summary.memory'), fmtMemory(f.memoryMb)]);
     rows.push(
@@ -290,12 +335,13 @@
       html += '<div class="mcw-summary-row"><span>' + esc(r[0]) + '</span><strong>' + esc(r[1]) + '</strong></div>';
     });
     html += '</div>';
-    html += '<div class="mcw-note">' + esc(tr('mcw.summary.note')) + '</div>';
+    html += '<div class="mcw-note">' + esc(tr(state.type === 'custom' ? 'mcw.summary.noteCustom' : 'mcw.summary.note')) + '</div>';
     if (state.error) html += '<div class="mcw-error-line">' + esc(state.error) + '</div>';
     return html;
   }
 
   function installOrder(inst) {
+    if (inst.type === 'custom') return ['upload', 'start'];
     const order = ['prep', 'download'];
     if (inst.type === 'paper') order.push('install');
     order.push('start');
@@ -303,6 +349,12 @@
   }
 
   function installDetailText(inst) {
+    if (inst.stage === 'upload') {
+      if (typeof inst.uploadPct === 'number') {
+        return tr('mcw.install.detail.uploadingPct', { label: inst.label, pct: inst.uploadPct });
+      }
+      return tr('mcw.install.detail.uploading', { label: inst.label });
+    }
     if (inst.stage === 'download') {
       if (typeof inst.downloadPct === 'number') {
         return tr('mcw.install.detail.downloadingPct', { label: inst.label, pct: inst.downloadPct });
@@ -322,6 +374,7 @@
       prep: tr('mcw.install.step.preparing'),
       download: tr('mcw.install.step.downloading', { label: inst.label }),
       install: tr('mcw.install.step.installing', { version: inst.version }),
+      upload: tr('mcw.install.step.uploading', { label: inst.label }),
       start: tr('mcw.install.step.starting')
     };
     const ai = order.indexOf(inst.stage);
@@ -406,13 +459,16 @@
     if (/Falta curl o wget/i.test(flat)) {
       return { error: tr('mcw.install.noDownloader'), stage: inst.stage };
     }
+    if (/Falta el archivo server\.jar/i.test(flat)) {
+      return { error: tr('mcw.install.jarMissing'), stage: inst.stage };
+    }
     if (/FAILED TO BIND TO PORT|Address already in use/i.test(flat)) {
       return { error: tr('mcw.install.portInUse', { port: inst.port }), stage: inst.stage };
     }
     if (/OutOfMemoryError|Could not reserve enough space/i.test(flat)) {
       return { error: tr('mcw.install.outOfMemory', { ram: fmtMemory(inst.memoryMb) }), stage: inst.stage };
     }
-    if (/Error:\s*Could not find or load main class|UnsupportedClassVersionError|Encountered an unexpected exception|Exception in thread "main"|Stopping server|panicked at|cannot execute binary|Exec format error/i.test(flat)) {
+    if (/Error:\s*Could not find or load main class|Invalid or corrupt jarfile|no main manifest attribute|UnsupportedClassVersionError|Encountered an unexpected exception|Exception in thread "main"|Stopping server|panicked at|cannot execute binary|Exec format error/i.test(flat)) {
       const line = flat.match(/(?:ERROR|Exception|Error).{0,160}/);
       return { error: tr('mcw.install.errorDetected'), errorDetail: line ? line[0].trim() : '', stage: inst.stage };
     }
@@ -423,6 +479,7 @@
     if (/Starting minecraft server|Loading properties|Preparing level|Preparing spawn|Starting Minecraft server on|This server is running/i.test(flat)) stage = 'start';
     if (inst.type === 'pumpkin' && /Starting Pumpkin|Loading minecraft:|Server is now running/i.test(flat)) stage = 'start';
     if (inst.type !== 'paper' && stage === 'install') stage = 'start';
+    if (inst.type === 'custom' && stage === 'prep') stage = 'start';
 
     let pct = null;
     if (stage === 'download') {
@@ -449,7 +506,8 @@
 
   function advanceInstall(inst, stage, pct) {
     if (stage === 'done') { inst.stage = 'done'; inst.progress = 100; return; }
-    const ranges = { prep: [6, 10], download: [12, 45], install: [45, 68], start: [68, 95] };
+    if (inst.type === 'custom' && stage === 'prep') stage = 'start';
+    const ranges = { prep: [6, 10], download: [12, 45], install: [45, 68], upload: [6, 65], start: [68, 95] };
     const r = ranges[stage] || ranges.prep;
     const cur = Number(inst.progress || 6);
     let val;
@@ -532,7 +590,8 @@
   function renderDone() {
     const srv = state.created && state.created.server ? state.created.server : {};
     const meta = [];
-    if (srv.type) meta.push(typeLabel(srv.type) + ' ' + (srv.version || ''));
+    if (srv.type === 'custom') meta.push(tr('mcw.type.customName') + (srv.jarName ? ' · ' + srv.jarName : ''));
+    else if (srv.type) meta.push(typeLabel(srv.type) + ' ' + (srv.version || ''));
     if (srv.memoryMb && srv.type !== 'pumpkin') meta.push(fmtMemory(srv.memoryMb));
     if (srv.port) meta.push(tr('mcw.summary.port') + ' ' + srv.port);
     return '<div class="mcw-done">' +
@@ -603,6 +662,7 @@
     if (step === 'device') return !!state.deviceId;
     if (step === 'type') return !!state.type;
     if (step === 'version') return !!state.version;
+    if (step === 'jar') return !!state.jarFile && !state.jarError;
     if (step === 'perf') return !!state.form.perf;
     if (step === 'config') return validateConfig(false);
     if (step === 'summary') return true;
@@ -646,6 +706,7 @@
       if (step === 'device') content = renderDevices();
       else if (step === 'type') content = renderTypes();
       else if (step === 'version') content = renderVersions();
+      else if (step === 'jar') content = renderJar();
       else if (step === 'perf') content = renderPerf();
       else if (step === 'config') content = renderConfig();
       else if (step === 'summary') content = renderSummary();
@@ -719,9 +780,16 @@
             state.versionsType = '';
             state.versionsLoading = false;
             state.versionsError = '';
+            state.jarFile = null;
+            state.jarError = '';
+            rebuildSteps();
           }
           render();
         });
+      });
+      const jarInput = byId('mcw-jar-file');
+      if (jarInput) jarInput.addEventListener('change', function () {
+        selectJarFile(jarInput.files && jarInput.files[0] ? jarInput.files[0] : null);
       });
       body.querySelectorAll('[data-version]').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -808,43 +876,34 @@
   }
 
   function onStepEnter() {
-    if (currentStep() === 'version' && state.type) loadVersions(state.type);
+    if (currentStep() === 'version' && state.type && state.type !== 'custom') loadVersions(state.type);
   }
 
-  function createServer() {
-    if (state.creating || state.install) return;
-    if (!validateConfig(true)) { render(); return; }
-    const runId = state.runId;
-    const vInfo = state.versions && Array.isArray(state.versions.versions)
-      ? state.versions.versions.find(function (v) { return v.id === state.version; }) : null;
-    const inst = {
-      server: null,
-      type: state.type,
-      version: state.version,
-      label: typeLabel(state.type) + ' ' + state.version,
-      java: vInfo && vInfo.java ? Number(vInfo.java) : null,
-      memoryMb: Number(state.form.memoryMb),
-      port: Number(state.form.port),
-      stage: 'prep',
-      progress: 6,
-      downloadPct: null,
-      done: false,
-      error: '',
-      errorDetail: '',
-      failures: 0,
-      startedAt: Date.now(),
-      timer: null
-    };
-    state.creating = true;
-    state.error = '';
-    state.created = null;
-    state.install = inst;
-    render();
-    const payload = {
+  function selectJarFile(file) {
+    state.jarError = '';
+    if (!file) {
+      state.jarFile = null;
+    } else if (!/\.jar$/i.test(file.name || '')) {
+      state.jarFile = null;
+      state.jarError = tr('mcw.jar.badType');
+    } else if (!file.size) {
+      state.jarFile = null;
+      state.jarError = tr('mcw.jar.empty');
+    } else if (file.size > JAR_MAX_BYTES) {
+      state.jarFile = null;
+      state.jarError = tr('mcw.jar.tooBig');
+    } else {
+      state.jarFile = file;
+    }
+    if (currentStep() === 'jar') render();
+  }
+
+  function buildCreatePayload() {
+    return {
       agentId: state.deviceId,
       name: state.form.name,
       type: state.type,
-      version: state.version,
+      version: state.type === 'custom' ? 'custom' : state.version,
       memoryMb: Number(state.form.memoryMb),
       port: Number(state.form.port),
       maxPlayers: Number(state.form.maxPlayers),
@@ -858,7 +917,10 @@
       optimize: state.form.perf === 'optimized',
       perf: state.form.perf
     };
-    fetch('/api/game-servers/wizard/create', {
+  }
+
+  function postCreate(payload) {
+    return fetch('/api/game-servers/wizard/create', {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload)
@@ -867,24 +929,163 @@
         if (!r.ok || !data.success) throw new Error(data.error || ('HTTP ' + r.status));
         return data;
       });
-    }).then(function (data) {
-      if (!state.open || runId !== state.runId || state.install !== inst) return;
-      state.creating = false;
-      state.created = data;
-      inst.server = data.server || {
-        name: state.form.name, type: state.type, version: state.version,
-        memoryMb: inst.memoryMb, port: inst.port
-      };
+    });
+  }
+
+  function onCreated(inst, runId, data) {
+    if (!state.open || runId !== state.runId || state.install !== inst) return;
+    state.creating = false;
+    state.created = data;
+    inst.server = data.server || {
+      name: state.form.name, type: inst.type, version: inst.version,
+      memoryMb: inst.memoryMb, port: inst.port, jarName: state.jarFile ? state.jarFile.name : ''
+    };
+    if (inst.type === 'custom') {
+      inst.stage = 'start';
+      inst.progress = Math.max(inst.progress || 0, 70);
+    } else {
       inst.progress = Math.max(inst.progress || 0, 8);
-      updateInstallDom(inst);
-      startInstallPolling(inst);
+    }
+    inst.startedAt = Date.now();
+    updateInstallDom(inst);
+    startInstallPolling(inst);
+  }
+
+  function onCreateError(inst, runId, err) {
+    if (!state.open || runId !== state.runId || state.install !== inst) return;
+    state.creating = false;
+    state.install = null;
+    state.created = null;
+    state.error = (tr('mcw.createError') + ' ' + (err.message || '')).trim();
+    render();
+  }
+
+  function cancelCustomUpload(uploadId) {
+    if (!uploadId) return;
+    try {
+      fetch('/api/game-servers/wizard/custom/' + encodeURIComponent(uploadId), {
+        method: 'DELETE',
+        headers: authHeaders(),
+        keepalive: true
+      }).catch(function () {});
+    } catch (e) { /* sin red: expira solo en el panel */ }
+  }
+
+  function uploadCustomJar(inst, runId) {
+    const file = state.jarFile;
+    if (!file) {
+      onCreateError(inst, runId, new Error(tr('mcw.jar.missing')));
+      return;
+    }
+    const payloadBase = buildCreatePayload();
+    fetch('/api/game-servers/wizard/custom/init', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        agentId: state.deviceId,
+        name: state.form.name,
+        port: Number(state.form.port),
+        jarName: file.name,
+        jarSize: file.size
+      })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok || !data.success) throw new Error(data.error || ('HTTP ' + r.status));
+        return data;
+      });
+    }).then(function (data) {
+      if (!state.open || runId !== state.runId || state.install !== inst) return null;
+      inst.uploadId = data.uploadId;
+      const total = file.size;
+      const chunkSize = Number(data.chunkBytes) > 0 ? Math.min(Number(data.chunkBytes), JAR_CHUNK_BYTES) : JAR_CHUNK_BYTES;
+      let offset = 0;
+      function nextChunk() {
+        if (!state.open || runId !== state.runId || state.install !== inst) return Promise.resolve(null);
+        if (offset >= total) return Promise.resolve({ uploadId: data.uploadId });
+        const end = Math.min(total, offset + chunkSize);
+        const blob = file.slice(offset, end);
+        return fetch('/api/game-servers/wizard/custom/chunk?uploadId=' + encodeURIComponent(data.uploadId) + '&offset=' + offset, {
+          method: 'POST',
+          headers: authHeaders({ 'Content-Type': 'application/octet-stream' }),
+          body: blob
+        }).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            if (!r.ok || !j.success) throw new Error(j.error || ('HTTP ' + r.status));
+            offset = end;
+            const pct = total ? Math.round((offset / total) * 100) : 100;
+            inst.uploadPct = pct;
+            inst.progress = 6 + (offset / (total || 1)) * 59;
+            updateInstallDom(inst);
+            return nextChunk();
+          });
+        });
+      }
+      return nextChunk();
+    }).then(function (res) {
+      if (!res) return null;
+      if (!state.open || runId !== state.runId || state.install !== inst) return null;
+      const payload = Object.assign({}, payloadBase, {
+        type: 'custom',
+        version: 'custom',
+        uploadId: res.uploadId,
+        jarName: file.name,
+        jarSize: file.size
+      });
+      return postCreate(payload).then(function (created) {
+        onCreated(inst, runId, created);
+        return null;
+      });
     }).catch(function (err) {
-      if (!state.open || runId !== state.runId || state.install !== inst) return;
-      state.creating = false;
-      state.install = null;
-      state.created = null;
-      state.error = (tr('mcw.createError') + ' ' + (err.message || '')).trim();
+      if (inst.uploadId) cancelCustomUpload(inst.uploadId);
+      onCreateError(inst, runId, err);
+    });
+  }
+
+  function createServer() {
+    if (state.creating || state.install) return;
+    if (!validateConfig(true)) { render(); return; }
+    const isCustom = state.type === 'custom';
+    if (isCustom && (!state.jarFile || state.jarError)) {
+      state.error = state.jarError || tr('mcw.jar.missing');
       render();
+      return;
+    }
+    const runId = state.runId;
+    const vInfo = state.versions && Array.isArray(state.versions.versions)
+      ? state.versions.versions.find(function (v) { return v.id === state.version; }) : null;
+    const inst = {
+      server: null,
+      type: state.type,
+      version: isCustom ? 'custom' : state.version,
+      label: isCustom ? state.jarFile.name : typeLabel(state.type) + ' ' + state.version,
+      java: isCustom ? 21 : (vInfo && vInfo.java ? Number(vInfo.java) : null),
+      memoryMb: Number(state.form.memoryMb),
+      port: Number(state.form.port),
+      stage: isCustom ? 'upload' : 'prep',
+      progress: 6,
+      downloadPct: null,
+      uploadPct: isCustom ? 0 : null,
+      uploadId: null,
+      done: false,
+      error: '',
+      errorDetail: '',
+      failures: 0,
+      startedAt: Date.now(),
+      timer: null
+    };
+    state.creating = true;
+    state.error = '';
+    state.created = null;
+    state.install = inst;
+    render();
+    if (isCustom) {
+      uploadCustomJar(inst, runId);
+      return;
+    }
+    postCreate(buildCreatePayload()).then(function (data) {
+      onCreated(inst, runId, data);
+    }).catch(function (err) {
+      onCreateError(inst, runId, err);
     });
   }
 
@@ -918,6 +1119,7 @@
     const runId = state.runId;
     state.open = true;
     state.stepIndex = 0;
+    state.needsDevice = true;
     state.steps = ['device', 'type', 'version', 'perf', 'config', 'summary'];
     state.devices = [];
     state.devicesLoaded = false;
@@ -930,6 +1132,8 @@
     state.versionsType = '';
     state.versionsLoading = false;
     state.versionsError = '';
+    state.jarFile = null;
+    state.jarError = '';
     state.creating = false;
     state.error = '';
     state.created = null;
@@ -954,7 +1158,8 @@
           state.suggestedMb = suggestMemory(state.devices[0]);
           if (!state.memoryTouched) state.form.memoryMb = state.suggestedMb;
           if (!state.portTouched) state.form.port = suggestPort(state.deviceId);
-          state.steps = ['type', 'version', 'perf', 'config', 'summary'];
+          state.needsDevice = false;
+          state.steps = ['type', state.type === 'custom' ? 'jar' : 'version', 'perf', 'config', 'summary'];
           state.stepIndex = 0;
         }
         render();
@@ -992,6 +1197,10 @@
     if (isInstallBusy()) {
       const ok = typeof window.confirm === 'function' ? window.confirm(tr('mcw.install.leaveConfirm')) : true;
       if (!ok) return;
+    }
+    const inst = state.install;
+    if (inst && inst.type === 'custom' && inst.uploadId && !inst.server && !inst.done) {
+      cancelCustomUpload(inst.uploadId);
     }
     stopInstallTimer();
     state.runId = (state.runId || 0) + 1;

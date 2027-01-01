@@ -59,6 +59,48 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     fs.writeFileSync(GAME_SERVERS_FILE, JSON.stringify(data, null, 2), 'utf8');
   }
 
+  const JAR_MAX_BYTES = 100 * 1024 * 1024;
+  const JAR_UPLOAD_TTL = 30 * 60 * 1000;
+  const JAR_CHUNK_BYTES = 1024 * 1024;
+  const jarUploads = new Map();
+
+  function cleanJarName(raw) {
+    let base = String(raw == null ? '' : raw).replace(/\\/g, '/');
+    base = base.split('/').pop() || '';
+    base = base.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 120);
+    return base;
+  }
+
+  function pruneJarUploads() {
+    const now = Date.now();
+    for (const [id, up] of jarUploads.entries()) {
+      if (now - up.createdAt > JAR_UPLOAD_TTL) {
+        jarUploads.delete(id);
+        const agent = getAgent(up.agentId);
+        if (agent) {
+          agentFileOp(agent, 'delete', up.relDir).catch(() => {});
+        }
+      }
+    }
+  }
+
+  function allocateSlug(current, name) {
+    const usedIds = new Set(current.map(s => s.id));
+    const usedSessions = new Set(current.map(s => s.tmuxSession));
+    for (const up of jarUploads.values()) {
+      usedIds.add('mc-' + up.slug);
+      usedSessions.add('mc-' + up.slug);
+    }
+    const baseSlug = mcSlugify(name);
+    let slug = baseSlug;
+    let n = 2;
+    while (usedIds.has('mc-' + slug) || usedSessions.has('mc-' + slug)) {
+      slug = baseSlug.slice(0, 20) + '-' + n;
+      n++;
+    }
+    return slug;
+  }
+
   function findServer(id) {
     return getGameServersConfig().find(s => s.id === id);
   }
@@ -512,6 +554,25 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     ].join('\n') + '\n';
   }
 
+  function buildCustomStartScript(opts) {
+    const memoryMb = Number(opts.memoryMb) || 1024;
+    return [
+      '#!/usr/bin/env bash',
+      'set -u',
+      'if ! command -v java >/dev/null 2>&1; then',
+      '  echo "[TWP] Java no esta instalado. Instala Java 21+ (ej: pkg install openjdk-21) y volve a iniciar."',
+      '  sleep 30',
+      '  exit 1',
+      'fi',
+      'JAVA_MAJOR=$(java -version 2>&1 | head -n 1 | sed -E \'s/.*version "([0-9]+).*/\\1/\')',
+      'if [ -n "$JAVA_MAJOR" ] && [ "$JAVA_MAJOR" -lt 21 ] 2>/dev/null; then',
+      '  echo "[TWP] Aviso: Java $JAVA_MAJOR detectado, se recomienda Java 21+."',
+      'fi',
+      'if [ ! -f server.jar ]; then echo "[TWP] Falta el archivo server.jar."; sleep 30; exit 1; fi',
+      'exec java -Xms' + Math.min(memoryMb, 512) + 'M -Xmx' + memoryMb + 'M -jar server.jar nogui'
+    ].join('\n') + '\n';
+  }
+
   function tomlString(v) {
     return '"' + String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ') + '"';
   }
@@ -873,6 +934,110 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
     }
   });
 
+  // Subida de jar propio: reserva carpeta y devuelve un id de subida
+  router.post('/wizard/custom/init', requireAdmin, async (req, res) => {
+    try {
+      pruneJarUploads();
+      const body = req.body || {};
+      const agentId = String(body.agentId || '').trim();
+      const name = String(body.name || '').trim().slice(0, 40);
+      const jarName = cleanJarName(body.jarName || '');
+      const jarSize = Number(body.jarSize);
+      if (!agentId) return res.status(400).json({ success: false, error: 'Elegi un dispositivo' });
+      if (!name) return res.status(400).json({ success: false, error: 'Falta el nombre del servidor' });
+      if (!jarName || !/\.jar$/i.test(jarName)) {
+        return res.status(400).json({ success: false, error: 'El archivo del servidor debe ser un .jar valido' });
+      }
+      if (!Number.isFinite(jarSize) || jarSize <= 0) {
+        return res.status(400).json({ success: false, error: 'El archivo esta vacio' });
+      }
+      if (jarSize > JAR_MAX_BYTES) {
+        return res.status(400).json({ success: false, error: 'El jar supera el maximo de ' + Math.round(JAR_MAX_BYTES / 1048576) + ' MB' });
+      }
+      const agent = getAgent(agentId);
+      if (!agent) return res.status(400).json({ success: false, error: 'El dispositivo no esta conectado' });
+      const current = getGameServersConfig();
+      const portRaw = Number(body.port);
+      if (Number.isFinite(portRaw) && portRaw >= 1024 && portRaw <= 65535) {
+        for (const s of current.filter(s => (s.agentId || '') === agentId)) {
+          if ((await effectivePort(s)) === portRaw) {
+            return res.status(409).json({ success: false, error: 'El puerto ' + portRaw + ' ya está en uso por "' + (s.name || s.id) + '" en ese dispositivo' });
+          }
+        }
+      }
+      const slug = allocateSlug(current, name);
+      const relDir = 'mc-servers/' + slug;
+      const uploadId = 'jar_' + crypto.randomBytes(12).toString('hex');
+      jarUploads.set(uploadId, {
+        agentId,
+        name,
+        slug,
+        relDir,
+        jarName,
+        jarSize: Math.round(jarSize),
+        received: 0,
+        createdAt: Date.now()
+      });
+      try {
+        await agentFileOp(agent, 'mkdir', relDir);
+      } catch (e) {
+        jarUploads.delete(uploadId);
+        throw e;
+      }
+      res.json({ success: true, uploadId, slug, relDir, chunkBytes: JAR_CHUNK_BYTES });
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message || 'No se pudo preparar la subida' });
+    }
+  });
+
+  // Subida de jar propio: un chunk binario por request (application/octet-stream)
+  router.post('/wizard/custom/chunk', requireAdmin, async (req, res) => {
+    try {
+      pruneJarUploads();
+      const uploadId = String(req.query.uploadId || '');
+      const up = jarUploads.get(uploadId);
+      if (!up) return res.status(400).json({ success: false, error: 'La subida expiro o no existe' });
+      const offset = Number(req.query.offset);
+      if (!Number.isFinite(offset) || offset !== up.received) {
+        return res.status(409).json({ success: false, error: 'Chunk fuera de orden (esperado ' + up.received + ')' });
+      }
+      const chunks = [];
+      let total = 0;
+      let tooBig = false;
+      for await (const chunk of req) {
+        total += chunk.length;
+        if (total > JAR_CHUNK_BYTES) { tooBig = true; continue; }
+        chunks.push(chunk);
+      }
+      if (tooBig) return res.status(413).json({ success: false, error: 'Chunk demasiado grande' });
+      const buf = chunks.length ? Buffer.concat(chunks) : Buffer.alloc(0);
+      if (!buf.length) return res.status(400).json({ success: false, error: 'Chunk vacio' });
+      if (up.received + buf.length > up.jarSize) {
+        return res.status(400).json({ success: false, error: 'El archivo supera el tamano declarado' });
+      }
+      const agent = getAgent(up.agentId);
+      if (!agent) return res.status(400).json({ success: false, error: 'El dispositivo se desconecto' });
+      await agentFileOp(agent, 'upload_chunk', up.relDir + '/server.jar', { chunk: buf.toString('base64'), offset: up.received });
+      up.received += buf.length;
+      up.updatedAt = Date.now();
+      res.json({ success: true, received: up.received });
+    } catch (e) {
+      if (!res.headersSent) res.status(500).json({ success: false, error: e.message || 'No se pudo subir el chunk' });
+    }
+  });
+
+  // Cancelar una subida de jar en curso
+  router.delete('/wizard/custom/:uploadId', requireAdmin, async (req, res) => {
+    const up = jarUploads.get(req.params.uploadId);
+    if (!up) return res.json({ success: true });
+    jarUploads.delete(req.params.uploadId);
+    try {
+      const agent = getAgent(up.agentId);
+      if (agent) await agentFileOp(agent, 'delete', up.relDir);
+    } catch (e) { /* limpieza best effort */ }
+    res.json({ success: true });
+  });
+
   // Crear servidor Minecraft (instala archivos y lo inicia en tmux)
   router.post('/wizard/create', requireAdmin, async (req, res) => {
     try {
@@ -880,7 +1045,9 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       const agentId = String(body.agentId || '').trim();
       const name = String(body.name || '').trim().slice(0, 40);
       const type = String(body.type || '').toLowerCase();
-      const version = String(body.version || '').trim();
+      const rawVersion = String(body.version || '').trim();
+      const isCustom = type === 'custom';
+      const version = isCustom ? 'custom' : rawVersion;
       let memoryMb = Math.round(Number(body.memoryMb));
       let port = Math.round(Number(body.port));
       let maxPlayers = Math.round(Number(body.maxPlayers));
@@ -894,8 +1061,34 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
 
       if (!agentId) return res.status(400).json({ success: false, error: 'Elegi un dispositivo' });
       if (!name) return res.status(400).json({ success: false, error: 'Falta el nombre del servidor' });
-      if (type !== 'paper' && type !== 'vanilla' && type !== 'pumpkin') return res.status(400).json({ success: false, error: 'Tipo de servidor invalido' });
-      if (!/^[A-Za-z0-9._+-]+$/.test(version)) return res.status(400).json({ success: false, error: 'Version invalida' });
+      if (type !== 'paper' && type !== 'vanilla' && type !== 'pumpkin' && type !== 'custom') return res.status(400).json({ success: false, error: 'Tipo de servidor invalido' });
+      if (!isCustom && !/^[A-Za-z0-9._+-]+$/.test(version)) return res.status(400).json({ success: false, error: 'Version invalida' });
+      let jarName = '';
+      let jarSizeReq = 0;
+      let customUp = null;
+      let customUploadId = '';
+      if (isCustom) {
+        pruneJarUploads();
+        customUploadId = String(body.uploadId || '');
+        customUp = jarUploads.get(customUploadId) || null;
+        if (!customUp) {
+          return res.status(400).json({ success: false, error: 'La subida del jar no existe o expiro. Volve a intentar.' });
+        }
+        if (customUp.agentId !== agentId) {
+          return res.status(400).json({ success: false, error: 'El jar se subio a otro dispositivo' });
+        }
+        if (customUp.received !== customUp.jarSize) {
+          return res.status(400).json({ success: false, error: 'El jar no termino de subirse' });
+        }
+        jarName = customUp.jarName;
+        jarSizeReq = customUp.jarSize;
+        if (!jarName || !/\.jar$/i.test(jarName)) {
+          return res.status(400).json({ success: false, error: 'El archivo del servidor debe ser un .jar valido' });
+        }
+        if (jarSizeReq > JAR_MAX_BYTES) {
+          return res.status(400).json({ success: false, error: 'El jar supera el maximo de ' + Math.round(JAR_MAX_BYTES / 1048576) + ' MB' });
+        }
+      }
       if (!Number.isFinite(memoryMb)) memoryMb = 1024;
       memoryMb = Math.max(256, Math.min(16384, Math.round(memoryMb / 128) * 128));
       if (!Number.isFinite(port)) port = 25565;
@@ -938,22 +1131,26 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
         return res.status(400).json({ success: false, error: e.message });
       }
 
-      const dl = type === 'paper' ? await resolvePaperDownload(version) : type === 'pumpkin' ? await resolvePumpkinDownload(version) : await resolveVanillaDownload(version);
+      const dl = isCustom
+        ? { url: null, filename: 'server.jar', java: 21, flags: [] }
+        : type === 'paper' ? await resolvePaperDownload(version) : type === 'pumpkin' ? await resolvePumpkinDownload(version) : await resolveVanillaDownload(version);
 
-      const usedIds = new Set(current.map(s => s.id));
-      const usedSessions = new Set(current.map(s => s.tmuxSession));
-      const baseSlug = mcSlugify(name);
-      let slug = baseSlug;
-      let n = 2;
-      while (usedIds.has('mc-' + slug) || usedSessions.has('mc-' + slug)) {
-        slug = baseSlug.slice(0, 20) + '-' + n;
-        n++;
+      let slug;
+      if (customUp) {
+        slug = customUp.slug;
+        if (current.some(s => s.id === 'mc-' + slug || s.tmuxSession === 'mc-' + slug)) {
+          return res.status(409).json({ success: false, error: 'El nombre ya esta en uso, elegi otro' });
+        }
+      } else {
+        slug = allocateSlug(current, name);
       }
       const id = 'mc-' + slug;
       const session = id;
       const relDir = 'mc-servers/' + slug;
       const startCommand = 'bash start.sh';
-      const label = (type === 'paper' ? 'Paper' : type === 'pumpkin' ? 'Pumpkin' : 'Vanilla') + ' ' + version;
+      const label = isCustom
+        ? ('Tu jar ' + jarName)
+        : (type === 'paper' ? 'Paper' : type === 'pumpkin' ? 'Pumpkin' : 'Vanilla') + ' ' + version;
 
       let files;
       if (type === 'pumpkin') {
@@ -967,7 +1164,9 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
         files = {
           'eula.txt': 'eula=true\n',
           'server.properties': buildServerProperties({ name, motd, port, maxPlayers, difficulty, gamemode, onlineMode, whitelist, optimize }),
-          'start.sh': buildStartScript({ url: dl.url, label, version, flags: dl.flags, java: dl.java, memoryMb })
+          'start.sh': isCustom
+            ? buildCustomStartScript({ memoryMb })
+            : buildStartScript({ url: dl.url, label, version, flags: dl.flags, java: dl.java, memoryMb })
         };
         if (opsPlayers.length) files['ops.json'] = buildOpsJson(opsPlayers);
         if (whitelist) files['whitelist.json'] = buildWhitelistJson(wlPlayers);
@@ -1012,10 +1211,12 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
         ops: opsPlayers.map(p => p.name),
         optimized: optimize,
         java: dl.java || null,
+        ...(isCustom ? { jarName, jarSize: jarSizeReq } : {}),
         createdAt: new Date().toISOString()
       };
       current.push(entry);
       saveGameServersConfig(current);
+      if (customUp) jarUploads.delete(customUploadId);
       logAudit(req, 'game_server_created', {
         agent: agentId,
         target: name + ' (' + session + ')',

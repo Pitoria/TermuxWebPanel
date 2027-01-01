@@ -2091,6 +2091,15 @@ html[data-theme="light"] .btn-primary { box-shadow: 0 6px 16px rgba(8, 145, 178,
 .mcw-note { margin-top: 12px; font-size: 0.76rem; color: var(--text-muted); text-align: center; }
 .mcw-error-line { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(244, 63, 94, 0.1); border: 1px solid rgba(244, 63, 94, 0.25); color: var(--accent-rose); font-size: 0.8rem; }
 .mcw-retry { display: flex; justify-content: center; padding: 2px 0 8px; }
+.mcw-jar { position: relative; }
+.mcw-jar-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.mcw-jar-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 26px 16px; border-radius: 14px; border: 1.5px dashed var(--border-strong); background: var(--bg-input); color: var(--text-main); cursor: pointer; text-align: center; transition: border-color 0.15s ease, background 0.15s ease; }
+.mcw-jar-drop:hover, .mcw-jar-drop:focus-within { border-color: var(--accent-blue); background: rgba(59, 130, 246, 0.06); }
+.mcw-jar-drop.has-file { border-style: solid; border-color: var(--accent-emerald); background: rgba(16, 185, 129, 0.07); }
+.mcw-jar-icon { font-size: 1.5rem; color: var(--accent-sky); }
+.mcw-jar-drop.has-file .mcw-jar-icon { color: var(--accent-emerald); }
+.mcw-jar-main { font-weight: 650; font-size: 0.9rem; word-break: break-word; }
+.mcw-jar-sub { font-size: 0.76rem; color: var(--text-muted); }
 .mcw-done { text-align: center; padding: 14px 0 8px; }
 .mcw-done-icon { width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); font-size: 1.15rem; }
 .mcw-done-icon-error { background: rgba(244, 63, 94, 0.12); color: var(--accent-rose); }
