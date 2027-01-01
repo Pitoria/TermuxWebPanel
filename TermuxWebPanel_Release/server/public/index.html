@@ -271,10 +271,18 @@
 
             </div>
 
-            <!-- Gráfico Histórico -->
+            <!-- Top Procesos -->
             <div class="chart-container">
-              <h3 data-i18n="metrics.chartTitle">Historial de Recursos</h3>
-              <canvas id="resource-chart"></canvas>
+              <div class="top-proc-head">
+                <h3><i class="fa-solid fa-microchip"></i> Top Procesos</h3>
+                <div class="top-proc-sort">
+                  <button type="button" class="top-proc-btn active" data-sort="ram">RAM</button>
+                  <button type="button" class="top-proc-btn" data-sort="cpu">CPU</button>
+                </div>
+              </div>
+              <div id="top-processes-list" class="top-proc-list">
+                <div class="top-proc-empty">Esperando datos del agente...</div>
+              </div>
             </div>
           </div>
 

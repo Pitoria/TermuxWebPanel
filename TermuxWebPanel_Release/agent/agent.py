@@ -629,7 +629,8 @@ class TermuxAgent:
                     "temperature": self.get_temperature(batt),
                     "uptime": self.get_uptime(),
                     "ip": self.get_local_ip(),
-                    "version": self.version
+                    "version": self.version,
+                    "top_processes": self.get_top_processes()
                 }
                 
                 self.send_packet(1, json.dumps({
@@ -1021,6 +1022,31 @@ class TermuxAgent:
             pass
 
         return 0.0
+
+    def get_top_processes(self, limit=8):
+        try:
+            out = subprocess.check_output(
+                ['ps', '-eo', 'pid,comm,%cpu,rss', '--sort=-rss'],
+                stderr=subprocess.DEVNULL,
+                timeout=2
+            ).decode('utf-8', errors='ignore')
+            procs = []
+            for line in out.splitlines()[1:]:
+                parts = line.split(None, 3)
+                if len(parts) < 4:
+                    continue
+                pid, comm, cpu_s, rss_s = parts
+                try:
+                    cpu = round(float(cpu_s), 1)
+                    ram_mb = round(int(rss_s) / 1024.0, 1)
+                except ValueError:
+                    continue
+                procs.append({'pid': pid, 'name': comm, 'cpu': cpu, 'ram_mb': ram_mb})
+                if len(procs) >= limit:
+                    break
+            return procs
+        except Exception:
+            return []
 
     def get_local_ip(self):
         try:

@@ -1312,6 +1312,48 @@ function closeAppearanceModal() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeAppearanceModal();
   });
+let topProcSortBy = 'ram';
+let lastTopProcs = [];
+let lastRamTotalMb = 0;
+
+function renderTopProcesses(procs, ramTotalMb) {
+  if (Array.isArray(procs)) lastTopProcs = procs;
+  if (typeof ramTotalMb === 'number' && ramTotalMb > 0) lastRamTotalMb = ramTotalMb;
+  const el = document.getElementById('top-processes-list');
+  if (!el) return;
+  if (!lastTopProcs.length) {
+    el.innerHTML = '<div class="top-proc-empty">Esperando datos del agente...</div>';
+    return;
+  }
+  const sorted = [...lastTopProcs].sort((a, b) =>
+    topProcSortBy === 'cpu' ? (b.cpu - a.cpu) : (b.ram_mb - a.ram_mb)
+  );
+  el.innerHTML = sorted.map(p => {
+    const cpuPct = Math.min(100, Math.max(0, Number(p.cpu) || 0));
+    const ramPct = lastRamTotalMb > 0 ? Math.min(100, Math.round((p.ram_mb / lastRamTotalMb) * 100)) : 0;
+    const safeName = String(p.name || '').replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+    return `<div class="top-proc-row">
+      <div class="top-proc-name" title="${safeName}">${safeName} <span class="top-proc-pid">#${p.pid}</span></div>
+      <div class="top-proc-metric">
+        <span class="top-proc-val">CPU ${cpuPct.toFixed(1)}%</span>
+        <div class="top-proc-bar cpu"><span style="width:${cpuPct}%"></span></div>
+      </div>
+      <div class="top-proc-metric">
+        <span class="top-proc-val">RAM ${p.ram_mb} MB${lastRamTotalMb > 0 ? ` (${ramPct}%)` : ''}</span>
+        <div class="top-proc-bar ram"><span style="width:${ramPct}%"></span></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+document.querySelectorAll('.top-proc-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    topProcSortBy = btn.dataset.sort === 'cpu' ? 'cpu' : 'ram';
+    document.querySelectorAll('.top-proc-btn').forEach(b => b.classList.toggle('active', b === btn));
+    renderTopProcesses();
+  });
+});
+
 })();
 
 // ==========================================
@@ -2131,6 +2173,9 @@ function updateServerOnlineStatus(agentId, online) {
 function updateServerStats(agentId, stats) {
   const srv = servers.find(s => s.id === agentId);
   if (srv) srv.stats = stats;
+  if (selectedServerId === agentId && typeof renderTopProcesses === 'function') {
+    renderTopProcesses(stats && stats.top_processes, stats && stats.ram_total);
+  }
 
   if (selectedServerId === agentId) {
     // 1. CPU
@@ -2204,6 +2249,7 @@ function clearStatsView() {
     chartInstance.data.datasets[1].data = chartRamData;
     chartInstance.update();
   }
+  if (typeof renderTopProcesses === 'function') renderTopProcesses([], 0);
 }
 
 // TABS SWITCHING
@@ -3733,4 +3779,46 @@ btnSaveQb?.addEventListener('click', async () => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', closeSettings);
   });
+let topProcSortBy = 'ram';
+let lastTopProcs = [];
+let lastRamTotalMb = 0;
+
+function renderTopProcesses(procs, ramTotalMb) {
+  if (Array.isArray(procs)) lastTopProcs = procs;
+  if (typeof ramTotalMb === 'number' && ramTotalMb > 0) lastRamTotalMb = ramTotalMb;
+  const el = document.getElementById('top-processes-list');
+  if (!el) return;
+  if (!lastTopProcs.length) {
+    el.innerHTML = '<div class="top-proc-empty">Esperando datos del agente...</div>';
+    return;
+  }
+  const sorted = [...lastTopProcs].sort((a, b) =>
+    topProcSortBy === 'cpu' ? (b.cpu - a.cpu) : (b.ram_mb - a.ram_mb)
+  );
+  el.innerHTML = sorted.map(p => {
+    const cpuPct = Math.min(100, Math.max(0, Number(p.cpu) || 0));
+    const ramPct = lastRamTotalMb > 0 ? Math.min(100, Math.round((p.ram_mb / lastRamTotalMb) * 100)) : 0;
+    const safeName = String(p.name || '').replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+    return `<div class="top-proc-row">
+      <div class="top-proc-name" title="${safeName}">${safeName} <span class="top-proc-pid">#${p.pid}</span></div>
+      <div class="top-proc-metric">
+        <span class="top-proc-val">CPU ${cpuPct.toFixed(1)}%</span>
+        <div class="top-proc-bar cpu"><span style="width:${cpuPct}%"></span></div>
+      </div>
+      <div class="top-proc-metric">
+        <span class="top-proc-val">RAM ${p.ram_mb} MB${lastRamTotalMb > 0 ? ` (${ramPct}%)` : ''}</span>
+        <div class="top-proc-bar ram"><span style="width:${ramPct}%"></span></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+document.querySelectorAll('.top-proc-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    topProcSortBy = btn.dataset.sort === 'cpu' ? 'cpu' : 'ram';
+    document.querySelectorAll('.top-proc-btn').forEach(b => b.classList.toggle('active', b === btn));
+    renderTopProcesses();
+  });
+});
+
 })();
