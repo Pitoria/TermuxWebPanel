@@ -547,8 +547,8 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       'address = "0.0.0.0:' + port + '"',
       'online_mode = ' + (onlineMode ? 'true' : 'false'),
       'max_players = ' + maxPlayers,
-      'view_distance = ' + (optimize ? 6 : 16),
-      'simulation_distance = ' + (optimize ? 4 : 16),
+      'view_distance = ' + (optimize ? 6 : 10),
+      'simulation_distance = ' + (optimize ? 4 : 10),
       'motd = ' + tomlString(motd),
       '',
       '[networking.bedrock]',
@@ -894,6 +894,12 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
       const agent = getAgent(agentId);
       if (!agent) return res.status(400).json({ success: false, error: 'El dispositivo no esta conectado' });
 
+      const current = getGameServersConfig();
+      const portOwner = current.find(s => (s.agentId || '') === agentId && Number(s.port) === port);
+      if (portOwner) {
+        return res.status(409).json({ success: false, error: 'El puerto ' + port + ' ya está en uso por "' + (portOwner.name || portOwner.id) + '" en ese dispositivo' });
+      }
+
       let opsPlayers = [];
       let wlPlayers = [];
       try {
@@ -905,7 +911,6 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
 
       const dl = type === 'paper' ? await resolvePaperDownload(version) : type === 'pumpkin' ? await resolvePumpkinDownload(version) : await resolveVanillaDownload(version);
 
-      const current = getGameServersConfig();
       const usedIds = new Set(current.map(s => s.id));
       const usedSessions = new Set(current.map(s => s.tmuxSession));
       const baseSlug = mcSlugify(name);
@@ -1136,8 +1141,8 @@ module.exports = function createGameServersApi({ getAgent, agentRequest, audit }
           },
           'networking.java': {
             online_mode: onlineMode ? 'true' : 'false',
-            view_distance: String(optimize ? 6 : 16),
-            simulation_distance: String(optimize ? 4 : 16),
+            view_distance: String(optimize ? 6 : 10),
+            simulation_distance: String(optimize ? 4 : 10),
             motd: tomlString(motd)
           }
         });

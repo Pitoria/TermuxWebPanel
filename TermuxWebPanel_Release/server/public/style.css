@@ -2090,6 +2090,7 @@ html[data-theme="light"] .btn-primary { box-shadow: 0 6px 16px rgba(8, 145, 178,
 .mcw-summary-row strong { font-weight: 600; color: var(--text-main); text-align: right; word-break: break-word; }
 .mcw-note { margin-top: 12px; font-size: 0.76rem; color: var(--text-muted); text-align: center; }
 .mcw-error-line { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(244, 63, 94, 0.1); border: 1px solid rgba(244, 63, 94, 0.25); color: var(--accent-rose); font-size: 0.8rem; }
+.mcw-retry { display: flex; justify-content: center; padding: 2px 0 8px; }
 .mcw-done { text-align: center; padding: 14px 0 8px; }
 .mcw-done-icon { width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); font-size: 1.15rem; }
 .mcw-done-icon-error { background: rgba(244, 63, 94, 0.12); color: var(--accent-rose); }
