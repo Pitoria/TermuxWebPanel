@@ -66,7 +66,20 @@
               <i class="fa-solid fa-eye"></i>
             </button>
           </div>
+          <p id="capslock-warning" class="capslock-msg hidden"><i class="fa-solid fa-triangle-exclamation"></i> Bloq Mayús activado</p>
         </div>
+        <script>
+          (function(){
+            var u=document.getElementById('username'),p=document.getElementById('password'),w=document.getElementById('capslock-warning');
+            if(p&&w){
+              var chk=function(e){if(e.getModifierState)w.classList.toggle('hidden',!e.getModifierState('CapsLock'));};
+              p.addEventListener('keydown',chk);
+              p.addEventListener('keyup',chk);
+              p.addEventListener('blur',function(){w.classList.add('hidden');});
+            }
+            if(u&&p){if(u.value.trim())p.focus();else u.focus();}
+          })();
+        </script>
         <button type="submit" class="btn-primary"><span data-i18n="login.submit">Ingresar</span> <i class="fa-solid fa-arrow-right"></i></button>
       </form>
       <p id="login-error" class="error-msg hidden"></p>

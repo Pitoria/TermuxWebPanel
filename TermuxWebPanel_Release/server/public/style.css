@@ -2187,3 +2187,16 @@ html[data-theme="light"] .btn-primary { box-shadow: 0 6px 16px rgba(8, 145, 178,
 .password-toggle:hover {
   color: var(--text-primary, #f8fafc);
 }
+
+.capslock-msg {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: #f59e0b;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.capslock-msg.hidden {
+  display: none;
+}
